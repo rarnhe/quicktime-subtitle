@@ -199,6 +199,31 @@ function collect() {
     };
   }
 
+  check("dotnet.framework4_winforms_wpf_csc", typeof ActiveXObject !== "undefined", function () {
+    var fso = new ActiveXObject("Scripting.FileSystemObject");
+    var shell = new ActiveXObject("WScript.Shell");
+    var env = shell.Environment("PROCESS");
+    var winDir = String(env.Item("WINDIR") || env.Item("SystemRoot") || "C:\\Windows");
+    var rels = [
+      ["x64", "Microsoft.NET\\Framework64\\v4.0.30319"],
+      ["x86", "Microsoft.NET\\Framework\\v4.0.30319"]
+    ];
+    var found = [];
+    for (var i = 0; i < rels.length; i++) {
+      var fwDir = fso.BuildPath(winDir, rels[i][1]);
+      var csc = fso.BuildPath(fwDir, "csc.exe");
+      var wpf = fso.BuildPath(fwDir, "WPF\\PresentationFramework.dll");
+      var wf = fso.BuildPath(fwDir, "System.Windows.Forms.dll");
+      if (fso.FileExists(csc) && fso.FileExists(wpf) && fso.FileExists(wf)) {
+        found.push(rels[i][0] + "=" + csc);
+      }
+    }
+    if (found.length === 0) {
+      throw Error("Missing .NET Framework 4.x csc.exe or WPF/WinForms assemblies under " + winDir);
+    }
+    return found.join("; ");
+  });
+
   data.capabilities["activex.wmp_rot_attachment"] = {
     status: "not_tested",
     detail: "WMPlayer.OCX creates an isolated background COM instance and does not attach to desktop wmplayer.exe"

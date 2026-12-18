@@ -43,7 +43,12 @@ import {
   resolveFromCwd,
   toWindowsPath
 } from "../src/shared/path-utils";
-import { decodeTextBytes, decodeUtf8, sha256Hex } from "../src/shared/sha256";
+import {
+  decodeTextBytes,
+  decodeUtf8,
+  encodeBase64Utf8,
+  sha256Hex
+} from "../src/shared/sha256";
 import {
   JXA_PROBE_PREFIX,
   PROBE_PREFIX,
@@ -199,11 +204,12 @@ test("binary search subtitle lookup handles boundaries, gaps, nested overlaps, a
   assert.ok(performance.now() - t0 < 500);
 });
 
-test("ES3 sha256Hex, decodeUtf8, and decodeTextBytes match Node crypto and handle BOMs", () => {
+test("ES3 sha256Hex, encodeBase64Utf8, decodeUtf8, and decodeTextBytes match Node crypto and handle BOMs", () => {
   for (const text of ["", "quicktime-subtitle", "你好，QuickTime 外挂字幕条！🎬"]) {
     const expected = createHash("sha256").update(text, "utf8").digest("hex");
     assert.equal(sha256Hex(text), expected);
     assert.equal(decodeUtf8(Buffer.from(text, "utf8")), text);
+    assert.equal(encodeBase64Utf8(text), Buffer.from(text, "utf8").toString("base64"));
   }
 
   // UTF-16LE BOM
@@ -339,8 +345,13 @@ test("resolveMediaSessions resolves relative files, --srt overrides, and recursi
   }
 });
 
-test("SubtitleSyncController deduplicates renders, applies offset, and stops cleanly", () => {
+test("SubtitleSyncController avoids spurious initial <clear>, deduplicates renders, and stops cleanly", () => {
   const cues = parseSrt(readFileSync(path.join(TESTS, "sample.srt"), "utf8"));
+  const silentFirst = createSubtitleSyncController(cues, { maxTicks: 5 });
+  const d0 = silentFirst.onTick({ state: "active", currentTime: 0.0, playing: true });
+  assert.equal(d0.action, "noop");
+  assert.equal(d0.visible, false);
+
   const controller = createSubtitleSyncController(cues, {
     offsetMs: 500,
     maxTicks: 5
@@ -405,6 +416,7 @@ test("runPlayCli drives mock PlayerPort in live and --media-info modes", () => {
   assert.equal(liveResult.failureCount, 0);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].pollIntervalMs, 100);
+  assert.equal(liveResult.sessions[0].sampleFrames, undefined);
   assert.equal(liveResult.sessions[0].liveSummary?.stopReason, "document_closed");
 
   const infoResult = runPlayCli(
@@ -414,6 +426,7 @@ test("runPlayCli drives mock PlayerPort in live and --media-info modes", () => {
     "Node"
   );
   assert.equal(infoResult.mode, "dry-run");
+  assert.ok(Array.isArray(infoResult.sessions[0].sampleFrames));
   assert.equal(infoResult.sessions[0].mediaInfo?.engine, "WMPlayer.OCX");
   assert.equal(infoResult.sessions[0].mediaInfo?.durationSeconds, 16);
 });
@@ -432,7 +445,7 @@ test("Classic JScript compiler lowers ES6/regexes to valid ASCII ES3 and validat
   buildMod.validateClassicJScript(probeWsh);
 });
 
-test("built WSH cscript bundle executes cleanly in ES3 VM sandbox and matches Node SHA256 + WMPlayer.OCX live loop", async () => {
+test("built WSH cscript bundle executes cleanly in ES3 VM sandbox and exercises WinForms+WPF pipe protocol", async () => {
   const tempOut = mkdtempSync(path.join(os.tmpdir(), "qt-sub-wsh-vm-"));
   try {
     await buildMod.buildAll({ outputDir: tempOut, logLevel: "silent" });
@@ -453,9 +466,27 @@ test("built WSH cscript bundle executes cleanly in ES3 VM sandbox and matches No
       "Node"
     );
 
-    const runInWshVm = (argv: string[]) => {
+    const runInWshVm = (
+      argv: string[],
+      simOptions: { failX64Com?: boolean; closeReason?: string } = {}
+    ) => {
       const stdoutLines: string[] = [];
       const stderrLines: string[] = [];
+      const virtualFiles = new Map<string, string>();
+      const virtualDirs = new Set<string>([
+        "c:\\users\\demo\\appdata\\local",
+        "c:\\windows\\temp"
+      ]);
+      const receivedPipeCommands: string[] = [];
+      const launchedExes: string[] = [];
+
+      const sysFiles = new Set([
+        "c:\\windows\\microsoft.net\\framework64\\v4.0.30319\\csc.exe",
+        "c:\\windows\\microsoft.net\\framework64\\v4.0.30319\\wpf\\presentationframework.dll",
+        "c:\\windows\\microsoft.net\\framework\\v4.0.30319\\csc.exe",
+        "c:\\windows\\microsoft.net\\framework\\v4.0.30319\\wpf\\presentationframework.dll"
+      ]);
+
       const context = vm.createContext({
         WScript: {
           FullName: "C:\\Windows\\System32\\cscript.exe",
@@ -517,8 +548,11 @@ test("built WSH cscript bundle executes cleanly in ES3 VM sandbox and matches No
                 }
                 return path.resolve(ROOT, p.replace(/\\/g, "/"));
               };
+              const normWin = (p: string) => p.replace(/\//g, "\\").toLowerCase();
               return {
                 FileExists(p: string) {
+                  const key = normWin(p);
+                  if (sysFiles.has(key) || virtualFiles.has(key)) return true;
                   try {
                     return statSync(mapPath(p)).isFile();
                   } catch {
@@ -526,11 +560,36 @@ test("built WSH cscript bundle executes cleanly in ES3 VM sandbox and matches No
                   }
                 },
                 FolderExists(p: string) {
+                  const key = normWin(p);
+                  if (virtualDirs.has(key)) return true;
                   try {
                     return statSync(mapPath(p)).isDirectory();
                   } catch {
                     return false;
                   }
+                },
+                GetParentFolderName(p: string) {
+                  const win = p.replace(/\//g, "\\").replace(/\\+$/, "");
+                  const idx = win.lastIndexOf("\\");
+                  return idx >= 0 ? win.slice(0, idx) : "";
+                },
+                CreateFolder(p: string) {
+                  virtualDirs.add(normWin(p));
+                },
+                CreateTextFile(p: string) {
+                  let content = "";
+                  const key = normWin(p);
+                  return {
+                    Write(chunk: string) {
+                      content += chunk;
+                    },
+                    Close() {
+                      virtualFiles.set(key, content);
+                    }
+                  };
+                },
+                DeleteFile(p: string) {
+                  virtualFiles.delete(normWin(p));
                 },
                 GetFile(p: string) {
                   const s = statSync(mapPath(p));
@@ -558,8 +617,60 @@ test("built WSH cscript bundle executes cleanly in ES3 VM sandbox and matches No
                 Environment() {
                   return {
                     Item(key: string) {
-                      return key === "PROCESSOR_ARCHITECTURE" ? "AMD64" : "";
+                      if (key === "PROCESSOR_ARCHITECTURE") return "AMD64";
+                      if (key === "WINDIR" || key === "SystemRoot") return "C:\\Windows";
+                      if (key === "LOCALAPPDATA") return "C:\\Users\\Demo\\AppData\\Local";
+                      if (key === "TEMP") return "C:\\Windows\\Temp";
+                      return "";
                     }
+                  };
+                },
+                Run(cmd: string) {
+                  const rspMatch = /(?:"@([^"]+)"|@"([^"]+)"|@(\S+))/.exec(cmd);
+                  if (rspMatch) {
+                    const rspKey = (rspMatch[1] || rspMatch[2] || rspMatch[3]).toLowerCase();
+                    const rspBody = virtualFiles.get(rspKey) || "";
+                    const outMatch = /^"?\/out:(.*)$/m.exec(rspBody);
+                    if (outMatch) {
+                      virtualFiles.set(outMatch[1].replace(/^"|"$/g, "").toLowerCase(), "PE_EXE");
+                    }
+                  }
+                  return 0;
+                },
+                Exec(cmd: string) {
+                  launchedExes.push(cmd);
+                  const isX64 = cmd.toLowerCase().includes("qtsub-winui-x64-");
+                  const outLines =
+                    isX64 && simOptions.failX64Com
+                      ? ["ERROR\tCOM_CLASS_NOT_REGISTERED\tClass not registered (0x80040154)"]
+                      : [
+                          "TICK\tactive\t0.2\t1",
+                          "TICK\tactive\t4.0\t1",
+                          "TICK\tactive\t14.5\t1",
+                          "CLOSED\t" + (simOptions.closeReason || "subtitle_window_closed") + "\t14.5"
+                        ];
+                  let idx = 0;
+                  return {
+                    Status: 1,
+                    ExitCode: isX64 && simOptions.failX64Com ? 2 : 0,
+                    StdOut: {
+                      get AtEndOfStream() {
+                        return idx >= outLines.length;
+                      },
+                      ReadLine() {
+                        return outLines[idx++] || "";
+                      },
+                      ReadAll() {
+                        return outLines.join("\n");
+                      }
+                    },
+                    StdIn: {
+                      WriteLine(line: string) {
+                        receivedPipeCommands.push(line);
+                      },
+                      Close() {}
+                    },
+                    Terminate() {}
                   };
                 }
               };
@@ -585,26 +696,8 @@ test("built WSH cscript bundle executes cleanly in ES3 VM sandbox and matches No
               return stream;
             }
             if (progId === "WMPlayer.OCX") {
-              const states = [
-                { playState: 3, pos: 0.2 },
-                { playState: 3, pos: 4.0 },
-                { playState: 3, pos: 14.5 },
-                { playState: 8, pos: 16.0 }
-              ];
-              let step = 0;
-              const instance: Record<string, any> = {
+              return {
                 versionInfo: "12.0.22621.1",
-                URL: "",
-                playState: 3,
-                settings: { autoStart: true },
-                controls: {
-                  play() {},
-                  stop() {},
-                  get currentPosition() {
-                    const current = states[Math.min(step, states.length - 1)];
-                    return current.pos;
-                  }
-                },
                 newMedia(p: string) {
                   return {
                     duration: 16.0,
@@ -618,13 +711,6 @@ test("built WSH cscript bundle executes cleanly in ES3 VM sandbox and matches No
                 },
                 close() {}
               };
-              Object.defineProperty(instance, "playState", {
-                get() {
-                  const idx = Math.min(step++, states.length - 1);
-                  return states[idx].playState;
-                }
-              });
-              return instance;
             }
             throw new Error("Unsupported ProgID: " + progId);
           }
@@ -662,19 +748,27 @@ test("built WSH cscript bundle executes cleanly in ES3 VM sandbox and matches No
       vm.runInContext(cscriptCode, context);
       return {
         stdout: stdoutLines.join("\n"),
-        stderr: stderrLines.join("\n")
+        stderr: stderrLines.join("\n"),
+        receivedPipeCommands,
+        launchedExes
       };
     };
 
     const dry = runInWshVm(["tests\\test.mp4", "--at", "4.0"]);
     const dryJson = JSON.parse(dry.stdout) as {
       runtime: string;
-      sessions: Array<{ cueDigest: string; timelineDigest: string; queriedText: string }>;
+      sessions: Array<{
+        cueDigest: string;
+        timelineDigest: string;
+        queriedText: string;
+        sampleFrames?: unknown[];
+      }>;
     };
     assert.equal(dryJson.runtime, "WSH");
     assert.equal(dryJson.sessions[0].cueDigest, nodeExpected.sessions[0].cueDigest);
     assert.equal(dryJson.sessions[0].timelineDigest, nodeExpected.sessions[0].timelineDigest);
     assert.equal(dryJson.sessions[0].queriedText, nodeExpected.sessions[0].queriedText);
+    assert.ok(Array.isArray(dryJson.sessions[0].sampleFrames));
 
     const info = runInWshVm(["tests\\test.mp4", "--media-info"]);
     const infoJson = JSON.parse(info.stdout) as {
@@ -683,15 +777,42 @@ test("built WSH cscript bundle executes cleanly in ES3 VM sandbox and matches No
     assert.equal(infoJson.sessions[0].mediaInfo?.engine, "WMPlayer.OCX");
     assert.equal(infoJson.sessions[0].mediaInfo?.durationSeconds, 16);
 
-    const live = runInWshVm(["tests\\test.mp4", "--interval-ms", "100"]);
+    const live = runInWshVm(["tests\\test.mp4", "--interval-ms", "100"], {
+      closeReason: "subtitle_window_closed"
+    });
     const liveJson = JSON.parse(live.stdout) as {
       mode: string;
-      sessions: Array<{ liveSummary?: { ticks: number; renders: number; stopReason: string } }>;
+      sessions: Array<{
+        sampleFrames?: unknown[];
+        liveSummary?: { ticks: number; renders: number; stopReason: string };
+      }>;
     };
     assert.equal(liveJson.mode, "live");
-    assert.equal(liveJson.sessions[0].liveSummary?.stopReason, "document_closed");
-    assert.equal(liveJson.sessions[0].liveSummary?.renders, 3);
+    assert.equal(liveJson.sessions[0].sampleFrames, undefined);
+    assert.equal(liveJson.sessions[0].liveSummary?.stopReason, "subtitle_window_closed");
+    assert.equal(liveJson.sessions[0].liveSummary?.renders, 2);
+    assert.equal(live.receivedPipeCommands[0], "NOOP");
+    assert.ok(live.receivedPipeCommands[1].startsWith("RENDER\t1\t"));
+    const decodedCue2 = Buffer.from(
+      live.receivedPipeCommands[1].split("\t")[2],
+      "base64"
+    ).toString("utf8");
+    assert.match(decodedCue2, /NSPanel/);
     assert.match(live.stderr, /\[00:04\.000\]/);
+    assert.doesNotMatch(live.stderr, /\[00:00\.200\] <clear>/);
+
+    // Verify x64 COM_CLASS_NOT_REGISTERED automatically retries x86 helper
+    const fallback = runInWshVm(["tests\\test.mp4"], {
+      failX64Com: true,
+      closeReason: "wmp_window_closed"
+    });
+    const fallbackJson = JSON.parse(fallback.stdout) as {
+      sessions: Array<{ liveSummary?: { stopReason: string } }>;
+    };
+    assert.equal(fallback.launchedExes.length, 2);
+    assert.match(fallback.launchedExes[0], /qtsub-winui-x64-/i);
+    assert.match(fallback.launchedExes[1], /qtsub-winui-x86-/i);
+    assert.equal(fallbackJson.sessions[0].liveSummary?.stopReason, "wmp_window_closed");
   } finally {
     rmSync(tempOut, { recursive: true, force: true });
   }

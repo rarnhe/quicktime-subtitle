@@ -20,6 +20,7 @@ const required = [
   "src/adapters/cocoa-player.ts",
   "src/adapters/activex-fs.ts",
   "src/adapters/activex-player.ts",
+  "src/adapters/activex-winui-source.ts",
   "src/core/srt.ts",
   "src/core/play.ts",
   "src/ports/file-port.ts",

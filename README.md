@@ -17,11 +17,11 @@
    - 构建 `prefixMaxEnd` 索引，通过二分查找匹配当前播放时间，复杂度 $O(\log N)$。
 2. **播放进度同步（[src/core/play.ts](src/core/play.ts)）**
    - macOS 通过 JXA 原生 IPC 读取 `Application("QuickTime Player")` 的 `currentTime()` 与 `playing()`。
-   - Windows 通过 `new ActiveXObject("WMPlayer.OCX")` 读取 `controls.currentPosition` 与 `playState`（同时支持 `--media-info` 提取 `versionInfo`、`Title`、`Author`、`Album`、`duration`、`durationString`、`Bitrate`）。
-   - 默认以 **120ms**（`--interval-ms 50..1000`）轮询，`SubtitleSyncController` 仅在字幕内容变化时触发渲染。
+   - Windows `--media-info` 直接通过 `new ActiveXObject("WMPlayer.OCX")` 读取媒体元数据（`versionInfo`、`Title`、`Author`、`Album`、`duration`、`durationString`、`Bitrate`）；实时播放由系统内置 **.NET Framework 4.x** 宿主前景窗口提供 `WMPlayer.OCX` 播放进度与状态，并通过标准输入/输出管道与 `cscript.exe`/`wscript.exe` 锁步同步。
+   - 默认以 **120ms**（`--interval-ms 50..1000`）轮询，`SubtitleSyncController` 仅在字幕内容真正变化时触发渲染。
 3. **字幕输出与界面渲染**
    - macOS（[src/adapters/cocoa-player.ts](src/adapters/cocoa-player.ts)）：原生 AppKit 无边框 `NSPanel`（`NSWindowStyleMaskBorderless | NSWindowStyleMaskNonActivatingPanel`）+ 圆角半透明 `NSBox` + 描边 `NSTextField`。
-   - Windows（[src/adapters/activex-player.ts](src/adapters/activex-player.ts)）：通过后台 `WMPlayer.OCX` COM 实例驱动独立播放并在 `cscript.exe` 实时输出带时间戳的同步字幕流。
+   - Windows（[src/adapters/activex-player.ts](src/adapters/activex-player.ts) + [src/adapters/activex-winui-source.ts](src/adapters/activex-winui-source.ts)）：首次运行时调用系统内置 .NET 4.x `csc.exe` 按源码 SHA-256 自动编译并缓存至 `%LOCALAPPDATA%\quicktime-subtitle`，弹出**前台 WinForms `WMPlayer.OCX` 视频窗口**与独立 **WPF 透明圆角顶置悬浮字幕窗**（`AllowsTransparency` + `Topmost`），双窗口生命周期双向绑定（关闭任意窗口即联动退出），同时 `cscript.exe` `StdErr` 实时打印带时间戳的同步日志。
 
 ---
 
@@ -120,12 +120,13 @@ npm run build
 
 ## Windows 本地视觉测试指南
 
-适用于 **Windows 10 / 11**（基于 WSH `cscript.exe` / `wscript.exe` 与 `WMPlayer.OCX` COM 组件）。
+适用于 **Windows 10 / 11**（基于 WSH `cscript.exe` / `wscript.exe`、`WMPlayer.OCX` COM 组件与系统内置 **.NET Framework 4.x** WinForms + WPF，保持**单 JS 文件交付**）。
 
 ### 第 1 步：确认系统组件与安装软件包
 
-1. **确认 Windows Media Player（旧版）已启用**：
-   - 本工具 Windows 端调用原生 COM 对象 `WMPlayer.OCX`。Windows 10/11 标准版通常默认内置；若使用精简版（N 版）或曾卸载该组件，请打开 **设置 → 系统 → 可选功能 → 更多 Windows 功能**（或「添加可选功能」），确保启用 **Windows Media Player（旧版）**。
+1. **确认 Windows Media Player（旧版）与系统内置 .NET Framework 4.x 就绪**：
+   - 本工具 Windows 端调用原生 COM 对象 `WMPlayer.OCX` 与系统自带的 **.NET Framework 4.x**（`C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe` 或 `Framework\v4.0.30319\csc.exe` 及 `WPF\PresentationFramework.dll`）。
+   - Windows 10/11 标准版默认同时内置以上两项（**无需额外安装 .NET SDK 或 Visual Studio**）；若使用精简版（N 版）或曾卸载播放器组件，请打开 **设置 → 系统 → 可选功能 → 更多 Windows 功能**（或「添加可选功能」），确保启用 **Windows Media Player（旧版）**。
 2. **安装 Git 与 Node.js 24+**（仅用于开发、类型检查与编译 `dist\quicktime-subtitle.cscript.js`）：
    ```powershell
    # PowerShell 中使用 winget 安装（也可从 nodejs.org 下载官方 .msi 安装包）
@@ -149,14 +150,15 @@ npm run typecheck
 npm run build
 ```
 
-`build.js` 会依次通过 TypeScript（ES5）、esbuild（IIFE）、Babel 7（`ie: "6"` 与正则表达式字面量转换）以及 Acorn（`ecmaVersion: 3` 语法树校验），生成纯 ASCII ES3 的独立脚本：
-- `dist\quicktime-subtitle.cscript.js`（约 60 KB，不依赖 Node.js，可复制到任意 Windows 机器上直接由系统 `cscript.exe` 运行）。
+`build.js` 会依次通过 TypeScript（ES5）、esbuild（IIFE）、Babel 7（`ie: "6"` 与正则表达式字面量转换）以及 Acorn（`ecmaVersion: 3` 语法树校验），生成纯 ASCII ES3 的单文件交付物：
+- `dist\quicktime-subtitle.cscript.js`（约 87 KB，内嵌 .NET 4.x WinForms + WPF 界面源码，不依赖 Node.js，可复制到任意 Windows 机器直接运行）。
+- `--dry-run`、`--at` 与 `--media-info` 不会触发编译；**首次实时播放**时会自动调用系统 `.NET 4.x` `csc.exe` 将原生双窗口宿主编译并缓存为 `%LOCALAPPDATA%\quicktime-subtitle\qtsub-winui-<arch>-<hash>.exe`，后续启动直接复用缓存。
 
 ### 第 3 步：播放 MP4 与外挂 SRT
 
-请在 **CMD** 或 **PowerShell** 中执行以下指令：
+请在 **CMD** 或 **PowerShell**（建议 `chcp 65001` 以在控制台直接查看 UTF-8 中文日志）中执行以下指令：
 
-1. **先验证 `WMPlayer.OCX` 媒体元数据读取（不播放音频）**：
+1. **先验证 `WMPlayer.OCX` 媒体元数据读取（不弹出窗口、不播放音频）**：
    ```cmd
    cscript //nologo //E:JScript dist\quicktime-subtitle.cscript.js tests\test.mp4 --media-info
    ```
@@ -168,20 +170,31 @@ npm run build
    cscript //nologo //E:JScript dist\quicktime-subtitle.cscript.js tests\test.mp4 --at 4.0
    ```
 
-3. **启动 `WMPlayer.OCX` 实时播放与字幕同步**：
+3. **启动前台视频窗口 + 独立透明悬浮字幕窗实时播放**：
    ```cmd
+   rem 命令行模式：弹出前台 WMP 视频窗与 WPF 悬浮字幕窗，同时在终端打印同步日志与最终 JSON
    cscript //nologo //E:JScript dist\quicktime-subtitle.cscript.js tests\test.mp4
+
+   rem 无黑框纯窗口模式：通过 wscript 直接启动双窗口（推荐日常观看）
+   wscript //E:JScript dist\quicktime-subtitle.cscript.js tests\test.mp4
    ```
-   也可指定自定义视频与外挂字幕或调整偏移/轮询周期：
+   支持自定义视频/字幕路径及视觉样式参数：
    ```cmd
-   cscript //nologo //E:JScript dist\quicktime-subtitle.cscript.js D:\Videos\demo.mp4 --srt D:\Videos\demo.srt --offset-ms -150 --interval-ms 120
+   cscript //nologo //E:JScript dist\quicktime-subtitle.cscript.js D:\Videos\demo.mp4 ^
+     --srt D:\Videos\demo.srt ^
+     --font-size 34 ^
+     --opacity 0.80 ^
+     --click-through ^
+     --level floating ^
+     --offset-ms -150
    ```
 
-4. **若 64 位 `cscript.exe` 报错 `ActiveX 部件不能创建对象`（32 位 COM 组件回退）**：
-   ```cmd
-   C:\Windows\SysWOW64\cscript.exe //nologo //E:JScript dist\quicktime-subtitle.cscript.js tests\test.mp4 --media-info
-   C:\Windows\SysWOW64\cscript.exe //nologo //E:JScript dist\quicktime-subtitle.cscript.js tests\test.mp4
-   ```
+4. **32 位 COM 组件回退说明**：
+   - 实时播放阶段若检测到 64 位 `WMPlayer.OCX` COM 未注册（`0x80040154`），脚本会自动回退编译并启动 32 位 `.NET 4.x` `qtsub-winui-x86-*.exe` 宿主窗口。
+   - 若仅 `--media-info` 在 64 位 `cscript.exe` 下报错 `ActiveX 部件不能创建对象`，可改用 32 位 WSH 宿主：
+     ```cmd
+     C:\Windows\SysWOW64\cscript.exe //nologo //E:JScript dist\quicktime-subtitle.cscript.js tests\test.mp4 --media-info
+     ```
 
 5. **Node/tsx 开发模式（在 Windows 上会自动调用 64 位 `cscript.exe`，失败时自动回退 32 位 `SysWOW64\cscript.exe`）**：
    ```cmd
@@ -189,18 +202,17 @@ npm run build
    npx --no-install tsx src/hosts/node.ts .\tests\test.mp4
    ```
 
-### 第 4 步：Windows 实测行为与注意事项
+### 第 4 步：Windows 实测视觉要点与注意事项
 
-- **独立后台 COM 实例限制**：`new ActiveXObject("WMPlayer.OCX")` 创建的是脚本独立的后台播放器实例，**无法读取或劫持桌面已手动打开的 `wmplayer.exe` 窗口进度**（Windows Media Player 默认不向 Running Object Table 注册桌面窗口实例）。测试时请勿提前期待接管外部 `wmplayer.exe` 窗口，而应通过上述命令直接传入视频路径由脚本启动同步。
-- **播放与终端同步效果（对应 `tests\test.mp4` + `tests\test.srt`）**：
-  - 启动后系统音频输出 16 秒提示音，`StdErr` 按 120ms 轮询精度实时打印时间戳字幕变化，例如：
-    ```text
-    [00:00.512] 你好，QuickTime & Windows Media Player 外挂字幕测试！ | Hello! Dual-platform external subtitle bar test (00:00.5 - 00:03.0).
-    [00:03.012] <clear>
-    [00:03.210] 第 2 段：支持 macOS JXA + AppKit 原生悬浮字幕条 | Segment 2: macOS QuickTime Player floating NSPanel overlay.
-    ```
-  - 当 16 秒播放结束（`playState = 8`）或达到 `--max-ticks` 时自动清理 COM 对象并退出，同时向 `StdOut` 输出包含 `liveSummary`（`ticks`、`renders`、`stopReason`）的完整 JSON 报告。
-- **关于中文控制台显示**：`cscript` 输出 JSON 会将非 ASCII 字符转义为标准 `\uXXXX`，以便兼容任意区域设置的 Windows 代码页；`StdErr` 实时字幕优先直接输出 Unicode 字符，若当前命令行代码页（如非 UTF-8 OEM 代码页）拒绝写入则自动切换为 `\uXXXX` 安全输出（可在运行前执行 `chcp 65001` 以直接在终端查看中文）。
+- **双窗口前台协同效果（对应 `tests\test.mp4` + `tests\test.srt`）**：
+  - 启动后立即在屏幕中央弹出**前台 WinForms `WMPlayer.OCX` 视频播放窗口**（画面 + 440Hz 提示音），同时屏幕下方弹出**独立 WPF 透明圆角顶置悬浮字幕窗**（`AllowsTransparency` + `Topmost`），白字带深色立体描边居中同步显示中英双语字幕；00:00–00:00.500 静音段自动隐藏且终端不再误输出 `<clear>`。
+- **双向生命周期耦合（联动关闭）与交互**：
+  - **关闭任意窗口即全部退出**：点击 WMP 视频窗口关闭按钮、点击悬浮字幕条右上角 `×` 按钮、右键字幕条选择关闭，或聚焦字幕条后按 `Esc`，都会立即停止播放并联动关闭另一扇窗口、清理子进程后退出。
+  - **拖拽与鼠标穿透**：默认不开启 `--click-through` 时，可用鼠标左键直接拖动悬浮字幕条摆放位置；加上 `--click-through` 后自动附加 Win32 `WS_EX_TRANSPARENT | WS_EX_LAYERED` 实现点击穿透到底层视频。
+- **独立 COM 实例说明**：前台窗口内嵌脚本自建的 `WMPlayer.OCX` 播放器实例，**无法读取或劫持桌面已手动打开的外部 `wmplayer.exe` 窗口进度**（Windows Media Player 默认不向 Running Object Table 注册独立进程实例）。
+- **精简 JSON 与控制台编码**：
+  - `live` 模式 `StdOut` JSON 省略冗长的 `sampleFrames`（`--dry-run` 与 `--at` 仍完整保留），聚焦输出 `liveSummary`（含 `ticks`、`renders`、`lastTimeSeconds` 与 `stopReason`，如 `wmp_window_closed`、`subtitle_window_closed`、`document_closed`）。
+  - 在 UTF-8 / 中文终端下优先直接输出可读中文 JSON 与实时日志；若当前 OEM 代码页拒绝写入 Unicode，则自动降级为标准 ASCII `\uXXXX` 转义。
 
 ---
 
@@ -209,15 +221,15 @@ npm run build
 | 参数 | 默认值 | 说明 |
 |---|---|---|
 | `--srt <file>` | 自动匹配同名 `.srt` | 手动指定字幕文件（单视频输入有效） |
-| `--dry-run` | `false` | 仅解析并计算 `cueDigest` / `timelineDigest`，不启动播放器 |
+| `--dry-run` | `false` | 仅解析并计算 `cueDigest` / `timelineDigest` 与 `sampleFrames`，不启动播放器 |
 | `--media-info` | `false` | 隐含 `--dry-run`，通过 Windows `WMPlayer.OCX` 提取媒体元数据 |
 | `--at <seconds>` | 无 | 隐含 `--dry-run`，查询指定秒数对应的字幕文本 |
 | `--interval-ms <50..1000>` | `120` | 播放进度轮询间隔（毫秒） |
 | `--offset-ms <ms>` | `0` | 字幕时间轴偏移（正值提前、负值延后） |
-| `--font-size <12..96>` | `28` | macOS 悬浮字幕字号（pt） |
-| `--opacity <0.1..1.0>` | `0.72` | macOS 悬浮字幕条背景透明度 |
-| `--click-through` | `false` | macOS 启用鼠标穿透（默认支持背景拖拽定位） |
-| `--level <floating\|status>` | `status` | macOS 悬浮窗口层级 |
+| `--font-size <12..96>` | `28` | 悬浮字幕字号（pt，适用于 macOS AppKit 与 Windows WPF 字幕窗） |
+| `--opacity <0.1..1.0>` | `0.72` | 悬浮字幕条背景透明度（适用于 macOS AppKit 与 Windows WPF 字幕窗） |
+| `--click-through` | `false` | 启用鼠标穿透（默认支持左键拖拽定位；Windows 下附加 `WS_EX_TRANSPARENT`） |
+| `--level <floating\|status>` | `status` | 悬浮窗口层级（macOS 支持 `status`/`floating`；Windows 下均为置顶 `Topmost`） |
 | `--max-ticks <n>` | 无 | 最大轮询 tick 数（适合短时调试退出） |
 
 ---
@@ -229,26 +241,27 @@ npm run build
 ```text
 src/
 ├── core/
-│   ├── srt.ts            # SRT 解析、标签清理、双语合并与二分查找索引（ES3 兼容）
-│   └── play.ts           # CLI 解析、视频/SRT 配对、同步状态机与摘要报告
+│   ├── srt.ts                  # SRT 解析、标签清理、双语合并与二分查找索引（ES3 兼容）
+│   └── play.ts                 # CLI 解析、视频/SRT 配对、同步状态机与摘要报告
 ├── ports/
-│   ├── file-port.ts      # 宿主无关文件系统契约
-│   └── player-port.ts    # 宿主无关播放器轮询、字幕渲染与元数据契约
+│   ├── file-port.ts            # 宿主无关文件系统契约
+│   └── player-port.ts          # 宿主无关播放器轮询、字幕渲染与元数据契约
 ├── adapters/
-│   ├── node-fs.ts        # Node.js fs 适配器
-│   ├── node-player.ts    # Node 入口对 macOS JXA / Windows WSH 的桥接
-│   ├── cocoa-fs.ts       # macOS JXA Foundation 适配器
-│   ├── cocoa-player.ts   # macOS QuickTime IPC + AppKit NSPanel + NSTimer
-│   ├── activex-fs.ts     # Windows WSH FSO + ADODB.Stream 适配器
-│   └── activex-player.ts # Windows WSH WMPlayer.OCX COM 适配器
+│   ├── node-fs.ts              # Node.js fs 适配器
+│   ├── node-player.ts          # Node 入口对 macOS JXA / Windows WSH 的桥接
+│   ├── cocoa-fs.ts             # macOS JXA Foundation 适配器
+│   ├── cocoa-player.ts         # macOS QuickTime IPC + AppKit NSPanel + NSTimer
+│   ├── activex-fs.ts           # Windows WSH FSO + ADODB.Stream 适配器
+│   ├── activex-player.ts       # Windows WSH WMPlayer.OCX 元数据与 WinUI 管道协同适配器
+│   └── activex-winui-source.ts # 内嵌 .NET 4.x WinForms AxHost + WPF 悬浮字幕窗 C# 5.0 源码
 ├── hosts/
-│   ├── node.ts           # Node/tsx CLI 入口
-│   ├── jxa.ts            # macOS JXA 交付入口
-│   ├── wsh.ts            # Windows WSH 交付入口
-│   └── wsh-legacy.js     # Classic JScript 5.x ES3 兼容垫片
+│   ├── node.ts                 # Node/tsx CLI 入口
+│   ├── jxa.ts                  # macOS JXA 交付入口
+│   ├── wsh.ts                  # Windows WSH 交付入口
+│   └── wsh-legacy.js           # Classic JScript 5.x ES3 兼容垫片
 └── shared/
-    ├── path-utils.ts     # POSIX + Windows 盘符/UNC 路径工具
-    └── sha256.ts         # 纯 JS UTF-8/UTF-16 解码与 SHA-256（无 TypedArray 依赖）
+    ├── path-utils.ts           # POSIX + Windows 盘符/UNC 路径工具
+    └── sha256.ts               # 纯 JS UTF-8/UTF-16 解码、Base64 编码与 SHA-256（无 TypedArray 依赖）
 ```
 
 ---
@@ -263,7 +276,7 @@ npm test
 ```
 
 `.github/workflows/test.yml` 在 `macos-latest` 与 `windows-latest` 上并行执行双轨验证：
-- **Node.js 单元测试**：SRT 解析、二分查找、同步状态机、跨平台路径、UTF-8/UTF-16 解码与 SHA-256、Babel/Acorn ES3 语法检验，以及在无 `TypedArray`/`JSON`/`Set`/`Map` 的 `node:vm` ES3 沙盒中实测 `dist/quicktime-subtitle.cscript.js`。
-- **原生能力探针**：macOS 运行 `tests/probe.js`（Foundation/AppKit/`NSTimer`）；Windows 运行 `tests/probe.wsh.js`（64 位 `System32\cscript.exe` 与 32 位 `SysWOW64\cscript.exe` 的 FSO、`ADODB.Stream`、`WScript.Shell` 及 `WMPlayer.OCX` 检测）。
-- **Node vs 原生宿主 SHA-256 一致性校验**：对比 Node 与 macOS JXA / Automator `Path(...)`、Windows WSH 64 位 / 32 位在 `tests/sample.mp4`、`tests/test.mp4` 与递归目录下的 `cueDigest`、`timelineDigest` 与匹配字幕文本。
+- **Node.js 单元测试**：SRT 解析、二分查找、同步状态机、Base64 UTF-8 编码、跨平台路径、SHA-256、Babel/Acorn ES3 语法检验，以及在无 `TypedArray`/`JSON`/`Set`/`Map` 的 `node:vm` ES3 沙盒中实测 `dist/quicktime-subtitle.cscript.js`（含 WinForms+WPF 管道协议与 `x64` → `x86` COM 回退）。
+- **原生能力探针**：macOS 运行 `tests/probe.js`（Foundation/AppKit/`NSTimer`）；Windows 运行 `tests/probe.wsh.js`（64 位 `System32\cscript.exe` 与 32 位 `SysWOW64\cscript.exe` 的 FSO、`ADODB.Stream`、`WScript.Shell`、`WMPlayer.OCX` 及 `.NET 4.x csc.exe + PresentationFramework.dll` 检测）。
+- **Node vs 原生宿主与 WinUI 编译自检**：对比 Node 与 macOS JXA / Automator `Path(...)`、Windows WSH 64 位 / 32 位在 `tests/sample.mp4`、`tests/test.mp4` 与递归目录下的 `cueDigest`、`timelineDigest` 与匹配字幕文本；并在 `windows-latest` 上实机调用 `.NET 4.x csc.exe` 编译 `WINUI_CSHARP_SOURCE`（`x64`/`x86`）执行 `--self-test` 校验 `SELFTEST_OK` 与 `AxHost` 初始化。
 - `publish_report` 汇总两平台报告为 `test_report.md` 并回写当前分支。

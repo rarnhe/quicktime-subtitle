@@ -25,7 +25,8 @@ const REQUIRED_WIN_SUPPORTED = [
   "wsh.engine_info",
   "activex.fso_import",
   "activex.adodb_utf8_srt_roundtrip",
-  "activex.shell_env_bridge"
+  "activex.shell_env_bridge",
+  "dotnet.framework4_winforms_wpf_csc"
 ];
 
 function run(command: string, args: string[], log: string, timeout = 90_000) {

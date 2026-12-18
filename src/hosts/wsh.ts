@@ -14,6 +14,19 @@ function isConsoleHost(): boolean {
   return /cscript\.exe$/i.test(String(WScript.FullName || ""));
 }
 
+function writeOut(text: string): void {
+  const escaped = escapeAscii(text);
+  if (isConsoleHost()) {
+    try {
+      WScript.StdOut.WriteLine(text);
+    } catch {
+      WScript.StdOut.WriteLine(escaped);
+    }
+  } else {
+    WScript.Echo(escaped);
+  }
+}
+
 try {
   const args: string[] = [];
   for (let i = 0; i < WScript.Arguments.length; i++) {
@@ -27,14 +40,7 @@ try {
     "WSH"
   );
 
-  // Escape non-ASCII characters inside JSON strings so WScript.StdOut works
-  // reliably regardless of Windows OEM/ANSI console codepage.
-  const serialized = escapeAscii(JSON.stringify(result, null, 2));
-  if (isConsoleHost()) {
-    WScript.StdOut.WriteLine(serialized);
-  } else {
-    WScript.Echo(serialized);
-  }
+  writeOut(JSON.stringify(result, null, 2));
 
   if (result.failureCount) {
     WScript.Quit(1);
@@ -47,7 +53,11 @@ try {
   const asciiMessage = escapeAscii(message);
   try {
     if (isConsoleHost()) {
-      WScript.StdErr.WriteLine(asciiMessage);
+      try {
+        WScript.StdErr.WriteLine(message);
+      } catch {
+        WScript.StdErr.WriteLine(asciiMessage);
+      }
     } else {
       WScript.Echo(asciiMessage);
     }

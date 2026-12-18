@@ -9,6 +9,7 @@ import {
   writeFileSync
 } from "node:fs";
 import path from "node:path";
+import { buildWinUiCscArgs, WINUI_CSHARP_SOURCE } from "../src/adapters/activex-winui-source";
 import { extractBatchOutput, mdEscape, safe, type BatchResult } from "./test-utils";
 
 const ROOT = process.cwd();
@@ -356,6 +357,44 @@ function main(): string[] {
     }
     if (wsh("missing-srt-wsh", [lonelyMp4]).status === 0) {
       throw new Error("WSH CLI accepted .mp4 without companion .srt");
+    }
+
+    // Real .NET Framework 4.x csc.exe compilation and --self-test of WinForms WMP + WPF overlay helper
+    const winDir = process.env.WINDIR || sysRoot;
+    const csFile = path.join(OUTPUT, "qtsub-winui-test.cs");
+    writeFileSync(csFile, WINUI_CSHARP_SOURCE, "ascii");
+    const targets: Array<{ arch: "x64" | "x86"; dir: string }> = [
+      { arch: "x64", dir: path.join(winDir, "Microsoft.NET", "Framework64", "v4.0.30319") },
+      { arch: "x86", dir: path.join(winDir, "Microsoft.NET", "Framework", "v4.0.30319") }
+    ];
+    let compiledWinUiCount = 0;
+    for (const target of targets) {
+      const csc = path.join(target.dir, "csc.exe");
+      const wpfDir = path.join(target.dir, "WPF");
+      if (!existsSync(csc) || !existsSync(path.join(wpfDir, "PresentationFramework.dll"))) {
+        continue;
+      }
+      const outExe = path.join(OUTPUT, "qtsub-winui-test-" + target.arch + ".exe");
+      const cscArgs = buildWinUiCscArgs(wpfDir, target.arch, outExe, csFile);
+      const compile = run("winui-csc-" + target.arch, csc, cscArgs);
+      if (compile.status !== 0 || !existsSync(outExe)) {
+        throw new Error(
+          "WinUI csc.exe compilation failed (" + target.arch + "): " + safe(compile.output, 900)
+        );
+      }
+      const selfTest = run("winui-selftest-" + target.arch, outExe, ["--self-test"]);
+      if (selfTest.status !== 0 || !selfTest.output.includes("SELFTEST_OK")) {
+        throw new Error(
+          "WinUI --self-test failed (" + target.arch + "): " + safe(selfTest.output, 900)
+        );
+      }
+      compiledWinUiCount++;
+      lines.push(
+        "| WinUI WinForms+WPF (" + target.arch + " csc.exe --self-test) | - | - | PASS |"
+      );
+    }
+    if (compiledWinUiCount === 0) {
+      throw new Error("No .NET Framework 4.x csc.exe found for WinUI verification");
     }
   }
 

@@ -64,7 +64,7 @@ export interface SessionReport {
   timelineDigest: string;
   queriedAtSeconds?: number;
   queriedText?: string;
-  sampleFrames: Array<{ timeSeconds: number; text: string; visible: boolean }>;
+  sampleFrames?: Array<{ timeSeconds: number; text: string; visible: boolean }>;
   mediaInfo?: MediaMetadata;
   liveSummary?: LiveSessionSummary;
 }
@@ -412,7 +412,7 @@ export function createSubtitleSyncController(
   let renders = 0;
   let idleTicks = 0;
   let hasSeenDocument = false;
-  let lastRenderedText: string | null = null;
+  let lastRenderedText = "";
   let lastTimeSeconds = 0;
 
   return {
@@ -578,7 +578,7 @@ export function runPlayCli(
         ...(options.atSeconds !== undefined
           ? { queriedAtSeconds: options.atSeconds, queriedText: queriedText ?? "" }
           : {}),
-        sampleFrames,
+        ...(options.dryRun ? { sampleFrames } : {}),
         ...(mediaInfo ? { mediaInfo } : {}),
         ...(liveSummary ? { liveSummary } : {})
       });

@@ -213,3 +213,30 @@ export function sha256Bytes(data: ArrayLike<number>): string {
 export function sha256Hex(input: string): string {
   return sha256Bytes(encodeUtf8(input));
 }
+
+const BASE64_ALPHABET =
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+export function encodeBase64Bytes(data: ArrayLike<number>): string {
+  const out: string[] = [];
+  const len = data.length;
+  for (let i = 0; i < len; i += 3) {
+    const b0 = data[i] & 0xff;
+    const hasB1 = i + 1 < len;
+    const hasB2 = i + 2 < len;
+    const b1 = hasB1 ? data[i + 1] & 0xff : 0;
+    const b2 = hasB2 ? data[i + 2] & 0xff : 0;
+    const triple = (b0 << 16) | (b1 << 8) | b2;
+    out.push(
+      BASE64_ALPHABET.charAt((triple >>> 18) & 63),
+      BASE64_ALPHABET.charAt((triple >>> 12) & 63),
+      hasB1 ? BASE64_ALPHABET.charAt((triple >>> 6) & 63) : "=",
+      hasB2 ? BASE64_ALPHABET.charAt(triple & 63) : "="
+    );
+  }
+  return out.join("");
+}
+
+export function encodeBase64Utf8(input: string): string {
+  return encodeBase64Bytes(encodeUtf8(input));
+}
