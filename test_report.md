@@ -1,17 +1,17 @@
 # QuickTime Subtitle — macOS JXA 能力与单元测试报告
 
-- 测试时间 (UTC): 2026-12-18T07:01:12.853Z
+- 测试时间 (UTC): 2026-12-18T07:03:05.173Z
 - 系统: ProductName:		macOS; ProductVersion:		26.7.3; BuildVersion:		25G342
-- Node.js: v24.24.0
-- GitHub SHA: bb145cce67002778125b5fd5d0ec748f7ad67051
-- GitHub Run: 50244573842
+- Node.js: v24.23.0
+- GitHub SHA: bfb032c4a7efc04b1f7a39b914f2c93d78014d16
+- GitHub Run: 50244855663
 
 ## 测试状态
 
 | 测试 | 结果 | 日志 |
 |---|---|---|
 | Node.js TypeScript 单元测试 | PASS | tests/output/unit-tests.log |
-| JXA 原生能力探针 | FAIL | tests/output/jxa.log |
+| JXA 原生能力探针 | PASS | tests/output/jxa.log |
 
 ## JXA 全局接口类型 (typeof)
 
@@ -34,13 +34,13 @@
 | automation.quicktime_ipc | not_tested | Requires GUI session and TCC Automation permission for QuickTime Player |
 | objc.appkit_floating_panel_gui | not_tested | Requires interactive WindowServer session; non-GUI AppKit constants verified |
 | objc.appkit_import | supported | AppKit classes available; no GUI window opened |
-| objc.appkit_window_constants | error | Error: Missing numeric AppKit constant: NSWindowStyleMaskBorderless |
+| objc.appkit_window_constants | supported | selectors=OK; NSWindowStyleMaskBorderless=string, NSBorderlessWindowMask=string, NSWindowStyleMaskNonActivatingPanel=undefined, NSFloatingWindowLevel=string, NSStatusWindowLevel=string, NSWindowCollectionBehaviorCanJoinAllSpaces=string, NSW |
 | objc.foundation_import | supported | Foundation NSString available |
 | objc.foundation_utf8_srt_roundtrip | supported | NSString UTF-8 SRT write/read success |
 | objc.global | supported | API present; not invoked |
 | objc.process_env_bridge | supported | NSProcessInfo.environment and cwd available |
 | objc.register_subclass_api | supported | API present; not invoked |
-| objc.register_subclass_nstimer | error | TypeError: timer.invalidate is not a function. (In 'timer.invalidate()', 'timer.invalidate' is undefined) |
+| objc.register_subclass_nstimer | supported | ObjC.registerSubclass + NSTimer fired 2 tick(s) |
 
 ## 测量限制
 
@@ -51,8 +51,7 @@
 
 ## 失败项
 
-- Required JXA capability not supported: objc.appkit_window_constants (Error: Missing numeric AppKit constant: NSWindowStyleMaskBorderless)
-- Required JXA capability not supported: objc.register_subclass_nstimer (TypeError: timer.invalidate is not a function. (In 'timer.invalidate()', 'timer.invalidate' is undefined))
+- 无
 
 完整 stdout/stderr 见 GitHub Actions 上传的 tests/output/ 日志。
 
@@ -81,73 +80,10 @@
 - npm ci: **SUCCESS**
 - Doctor: **SUCCESS**
 - TypeScript typecheck: **SUCCESS**
-- Unit + JXA probe: **FAILURE**
+- Unit + JXA probe: **SUCCESS**
 - Node/JXA directory & Automator SHA256: **SUCCESS**
 
 ## 失败阶段日志摘要
 
-### Unit + JXA probe
-
-```text
-| objc.appkit_floating_panel_gui | not_tested | Requires interactive WindowServer session; non-GUI AppKit constants verified |
-| objc.appkit_import | supported | AppKit classes available; no GUI window opened |
-| objc.appkit_window_constants | error | Error: Missing numeric AppKit constant: NSWindowStyleMaskBorderless |
-| objc.foundation_import | supported | Foundation NSString available |
-| objc.foundation_utf8_srt_roundtrip | supported | NSString UTF-8 SRT write/read success |
-| objc.global | supported | API present; not invoked |
-| objc.process_env_bridge | supported | NSProcessInfo.environment and cwd available |
-| objc.register_subclass_api | supported | API present; not invoked |
-| objc.register_subclass_nstimer | error | TypeError: timer.invalidate is not a function. (In 'timer.invalidate()', 'timer.invalidate' is undefined) |
-
-## 测量限制
-
-- Foundation UTF-8 SRT 读写探针在临时目录写入、回读并清理测试文件。
-- `ObjC.registerSubclass` + `NSTimer` 探针通过 `NSRunLoop` 实际触发定时回调。
-- `AppKit` 探针验证窗口常量与类符号存在，不在无头 CI 中强行拉起图形窗口。
-- QuickTime Player 跨应用 IPC 需交互式图形会话与 TCC 自动化授权，本机 GUI 验收。
-
-## 失败项
-
-- Required JXA capability not supported: objc.appkit_window_constants (Error: Missing numeric AppKit constant: NSWindowStyleMaskBorderless)
-- Required JXA capability not supported: objc.register_subclass_nstimer (TypeError: timer.invalidate is not a function. (In 'timer.invalidate()', 'timer.invalidate' is undefined))
-
-完整 stdout/stderr 见 GitHub Actions 上传的 tests/output/ 日志。
-
-
-```
-
-#### Node unit test details
-
-```text
-$ npm run test:unit
-exit=0
-STDOUT:
-
-> quicktime-subtitle@1.0.0 test:unit
-> tsx --test tests/unit.test.ts
-
-✔ probe and batch JSON extractors handle noise and validate schema (5.425416ms)
-✔ parseSrtTimestamp parses comma, dot, and short millisecond timestamps (1.554208ms)
-✔ parseSrt handles BOM, CRLF, HTML/ASS tags, unsorted blocks, and bilingual merge (2.883958ms)
-✔ parseSrt rejects invalid cue ranges and non-SRT text (0.238083ms)
-✔ binary search subtitle lookup handles boundaries, gaps, nested overlaps, and 5000 cues (5.27575ms)
-✔ pure TS sha256Hex matches Node crypto createHash across ASCII and CJK UTF-8 (1.992042ms)
-✔ parsePlayArguments validates positional input and flags (1.164375ms)
-✔ resolveMediaSessions resolves relative files, --srt overrides, and recursive folders (29.630334ms)
-✔ SubtitleSyncController deduplicates renders, applies offset, and stops cleanly (0.676ms)
-✔ runPlayCli drives mock PlayerPort in live mode and records session summary (3.958833ms)
-✔ hexagonal architecture and repository invariants hold (5.392166ms)
-ℹ tests 11
-ℹ suites 0
-ℹ pass 11
-ℹ fail 0
-ℹ cancelled 0
-ℹ skipped 0
-ℹ todo 0
-ℹ duration_ms 370.488709
-
-STDERR:
-
-
-```
+- 无，所有必要阶段通过。
 
