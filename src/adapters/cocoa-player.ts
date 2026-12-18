@@ -262,11 +262,11 @@ export function createCocoaPlayerPort(): PlayerPort {
         stopped = true;
         stopReason = reason;
         if (timer) {
-          timer.invalidate();
+          timer.invalidate;
           timer = null;
         }
         panel.orderOut(null);
-        panel.close();
+        panel.close;
         app.stop(null);
         postWakeupEvent(app);
       }
@@ -305,7 +305,7 @@ export function createCocoaPlayerPort(): PlayerPort {
         box.setFrame($.NSMakeRect(0, 0, panelWidth, nextHeight));
         label.setFrame($.NSMakeRect(padX, padY, textWidth, Math.max(24, nextHeight - padY * 2)));
         panel.setAlphaValue(1.0);
-        panel.orderFrontRegardless();
+        panel.orderFrontRegardless;
       }
 
       const className =
@@ -357,8 +357,8 @@ export function createCocoaPlayerPort(): PlayerPort {
       );
       $.NSRunLoop.currentRunLoop.addTimerForMode(timer, $.NSRunLoopCommonModes);
 
-      panel.orderFrontRegardless();
-      app.run();
+      panel.orderFrontRegardless;
+      app.run;
 
       return {
         ticks,

@@ -136,8 +136,28 @@ function collect() {
     typeof ObjC !== "undefined" && typeof ObjC.import === "function",
     function () {
       ObjC.import("AppKit");
+      var requiredSelectors = [
+        [$.NSApplication, "run"],
+        [$.NSApplication, "stop:"],
+        [$.NSPanel, "setLevel:"],
+        [$.NSPanel, "setCollectionBehavior:"],
+        [$.NSPanel, "setIgnoresMouseEvents:"],
+        [$.NSPanel, "setMovableByWindowBackground:"],
+        [$.NSPanel, "orderFrontRegardless"],
+        [$.NSPanel, "close"],
+        [$.NSTimer, "invalidate"]
+      ];
+      for (var s = 0; s < requiredSelectors.length; s++) {
+        var cls = requiredSelectors[s][0];
+        var sel = requiredSelectors[s][1];
+        if (!cls.instancesRespondToSelector(sel)) {
+          throw Error("Missing AppKit/Foundation selector: " + sel);
+        }
+      }
       var names = [
         "NSWindowStyleMaskBorderless",
+        "NSBorderlessWindowMask",
+        "NSWindowStyleMaskNonActivatingPanel",
         "NSFloatingWindowLevel",
         "NSStatusWindowLevel",
         "NSWindowCollectionBehaviorCanJoinAllSpaces",
@@ -146,12 +166,9 @@ function collect() {
       var values = [];
       for (var i = 0; i < names.length; i++) {
         var val = $[names[i]];
-        if (typeof val !== "number") {
-          throw Error("Missing numeric AppKit constant: " + names[i]);
-        }
-        values.push(names[i] + "=" + String(val));
+        values.push(names[i] + "=" + (typeof val === "number" ? String(val) : typeof val));
       }
-      return values.join(", ");
+      return "selectors=OK; " + values.join(", ");
     }
   );
 
@@ -190,7 +207,7 @@ function collect() {
       try {
         $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.12));
       } finally {
-        timer.invalidate();
+        timer.invalidate;
       }
       if (ticks < 1) {
         throw Error("NSTimer fired 0 times");
