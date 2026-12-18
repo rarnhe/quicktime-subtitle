@@ -1,0 +1,170 @@
+name: Dual-OS JXA and WSH validation
+
+on:
+  push:
+    branches: [main, 'test/**', 'feature/**', 'fix/**', 'migration/**']
+    paths-ignore:
+      - test_report.md
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: quicktime-subtitle-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Initialize report directory
+        if: always()
+        run: |
+          mkdir -p tests/output
+          printf '# QuickTime Subtitle 测试报告 (%s)\n\n- GitHub Run: %s\n- GitHub SHA: %s\n- Event: %s\n' \
+            "${{ matrix.os }}" "${{ github.run_id }}" "${{ github.sha }}" "${{ github.event_name }}" > test_report.md
+
+      - name: Install locked dependencies
+        id: deps
+        if: always()
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          npm ci 2>&1 | tee tests/output/npm-install.log
+
+      - name: Doctor
+        id: doctor
+        if: always()
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          npm run doctor 2>&1 | tee tests/output/doctor.log
+
+      - name: TypeScript typecheck
+        id: types
+        if: always()
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          npm run typecheck 2>&1 | tee tests/output/typecheck.log
+
+      - name: TypeScript unit and native host probe
+        id: probes
+        if: always()
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          npm run test:probes 2>&1 | tee tests/output/probes-runner.log
+
+      - name: Real MP4/SRT & native host SHA256 parity
+        id: directory
+        if: always()
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          npm run test:directory 2>&1 | tee tests/output/directory-runner.log
+
+      - name: Always summarize results and failures
+        if: always()
+        env:
+          RUNNER_OS_LABEL: ${{ matrix.os }}
+          STAGE_DEPS: ${{ steps.deps.outcome }}
+          STAGE_DOCTOR: ${{ steps.doctor.outcome }}
+          STAGE_TYPES: ${{ steps.types.outcome }}
+          STAGE_PROBES: ${{ steps.probes.outcome }}
+          STAGE_DIRECTORY: ${{ steps.directory.outcome }}
+        run: |
+          node tests/summarize-ci.cjs
+          cat test_report.md
+
+      - name: Upload logs and report artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: quicktime-subtitle-validation-${{ matrix.os }}
+          path: |
+            test_report.md
+            tests/output/
+            !tests/output/*.js
+          if-no-files-found: warn
+
+      - name: Fail job when any required phase failed
+        if: always()
+        run: |
+          test "${{ steps.deps.outcome }}" = success
+          test "${{ steps.doctor.outcome }}" = success
+          test "${{ steps.types.outcome }}" = success
+          test "${{ steps.probes.outcome }}" = success
+          test "${{ steps.directory.outcome }}" = success
+
+  publish_report:
+    runs-on: ubuntu-latest
+    needs: [validate]
+    if: ${{ always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/test/') || startsWith(github.ref, 'refs/heads/fix/') || startsWith(github.ref, 'refs/heads/migration/')) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: true
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Download matrix reports
+        uses: actions/download-artifact@v8
+        with:
+          path: ci-reports
+          pattern: quicktime-subtitle-validation-*
+          merge-multiple: false
+
+      - name: Combine macOS and Windows test reports
+        env:
+          GITHUB_SHA_VAL: ${{ github.sha }}
+          GITHUB_RUN_VAL: ${{ github.run_id }}
+        run: |
+          node tests/summarize-ci.cjs --combine ci-reports
+          rm -rf ci-reports
+
+      - name: Commit test_report.md to source branch, including failed results
+        env:
+          REPORT_BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          git add -- test_report.md
+          if git diff --cached --quiet; then
+            echo "Report unchanged."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "ci: update test_report.md [skip ci]"
+          for attempt in 1 2 3; do
+            git fetch origin "${REPORT_BRANCH}"
+            if git rebase "origin/${REPORT_BRANCH}" && git push origin "HEAD:refs/heads/${REPORT_BRANCH}"; then
+              exit 0
+            fi
+            git rebase --abort || true
+            sleep 2
+          done
+          echo "Unable to publish test_report.md after three attempts."
+          exit 1
