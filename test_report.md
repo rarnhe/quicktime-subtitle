@@ -1,10 +1,17 @@
-# QuickTime Subtitle — macOS JXA 能力与单元测试报告
+# QuickTime Subtitle — macOS & Windows 双轨测试报告
 
-- 测试时间 (UTC): 2026-12-18T07:16:38.681Z
+- GitHub Run: 50249392831
+- GitHub SHA: ee148cafc12a4c68d0be0a327f1a6a5b3f1fa6e9
+
+---
+
+# QuickTime Subtitle — 跨平台原生能力与单元测试报告 (darwin)
+
+- 测试时间 (UTC): 2026-12-18T07:35:57.947Z
 - 系统: ProductName:		macOS; ProductVersion:		26.7.3; BuildVersion:		25G342
-- Node.js: v24.23.0
-- GitHub SHA: d3209acd4ca6681f0017bfd4131d2352075aba56
-- GitHub Run: 50246739606
+- Node.js: v24.24.0
+- GitHub SHA: ee148cafc12a4c68d0be0a327f1a6a5b3f1fa6e9
+- GitHub Run: 50249392831
 
 ## 测试状态
 
@@ -13,9 +20,9 @@
 | Node.js TypeScript 单元测试 | PASS | tests/output/unit-tests.log |
 | JXA 原生能力探针 | PASS | tests/output/jxa.log |
 
-## JXA 全局接口类型 (typeof)
+## 宿主全局接口类型 (typeof)
 
-| Global | JXA |
+| Global | 类型 |
 |---|---|
 | $ | function |
 | Application | function |
@@ -24,7 +31,7 @@
 | Path | function |
 | delay | function |
 
-## JXA 能力边界矩阵
+## 原生能力边界矩阵
 
 | 能力 | 状态 | 详情 |
 |---|---|---|
@@ -40,14 +47,7 @@
 | objc.global | supported | API present; not invoked |
 | objc.process_env_bridge | supported | NSProcessInfo.environment and cwd available |
 | objc.register_subclass_api | supported | API present; not invoked |
-| objc.register_subclass_nstimer | supported | ObjC.registerSubclass + NSTimer fired 3 tick(s) |
-
-## 测量限制
-
-- Foundation UTF-8 SRT 读写探针在临时目录写入、回读并清理测试文件。
-- `ObjC.registerSubclass` + `NSTimer` 探针通过 `NSRunLoop` 实际触发定时回调。
-- `AppKit` 探针验证窗口常量与类符号存在，不在无头 CI 中强行拉起图形窗口。
-- QuickTime Player 跨应用 IPC 需交互式图形会话与 TCC 自动化授权，本机 GUI 验收。
+| objc.register_subclass_nstimer | supported | ObjC.registerSubclass + NSTimer fired 5 tick(s) |
 
 ## 失败项
 
@@ -55,33 +55,106 @@
 
 完整 stdout/stderr 见 GitHub Actions 上传的 tests/output/ 日志。
 
-## MP4/SRT 与递归目录：Node / JXA SHA256 对照
+## MP4/SRT 与递归目录：Node vs 原生宿主 SHA256 对照 (darwin)
 
 | 测试 | Cue SHA256 | Timeline SHA256 | 结果 |
 |---|---|---|---|
-| Single MP4 (--dry-run) | 81c86cfea4aa7e54a260556ee41ff90b27e832c9c11afee3287c2cf5e494d0b5 | cccc317da372fd969d49083783035ccfea59efd2eef02959ebab52394768ad2d | PASS |
-| Single MP4 (--at 1.0) | 81c86cfea4aa7e54a260556ee41ff90b27e832c9c11afee3287c2cf5e494d0b5 | 34b1eddf903b54c5c6620f42fde3b30db7d0c72ba9c24d8a249af3a43697c71f | PASS |
-| Case-insensitive .SRT + .MP4 | 81c86cfea4aa7e54a260556ee41ff90b27e832c9c11afee3287c2cf5e494d0b5 | cccc317da372fd969d49083783035ccfea59efd2eef02959ebab52394768ad2d | PASS |
-| Recursive folder #1 | 81c86cfea4aa7e54a260556ee41ff90b27e832c9c11afee3287c2cf5e494d0b5 | cccc317da372fd969d49083783035ccfea59efd2eef02959ebab52394768ad2d | PASS |
-| Recursive folder #2 | 81c86cfea4aa7e54a260556ee41ff90b27e832c9c11afee3287c2cf5e494d0b5 | cccc317da372fd969d49083783035ccfea59efd2eef02959ebab52394768ad2d | PASS |
+| JXA Single sample.mp4 (--dry-run) | 81c86cfea4aa7e54a260556ee41ff90b27e832c9c11afee3287c2cf5e494d0b5 | cccc317da372fd969d49083783035ccfea59efd2eef02959ebab52394768ad2d | PASS |
+| JXA Single sample.mp4 (--at 1.0) | 81c86cfea4aa7e54a260556ee41ff90b27e832c9c11afee3287c2cf5e494d0b5 | 34b1eddf903b54c5c6620f42fde3b30db7d0c72ba9c24d8a249af3a43697c71f | PASS |
+| JXA Relative test.mp4 (--at 4.0) | 45a1f470cb257d87e74db48272db787734c12afc2d0a40a03a4ac4c2563646a4 | e74307ae5f1d6eec1a9359b93c331962eeceb39905c0110b1e95ae7ef4ec98bc | PASS |
+| JXA Case-insensitive .SRT + .MP4 | 81c86cfea4aa7e54a260556ee41ff90b27e832c9c11afee3287c2cf5e494d0b5 | cccc317da372fd969d49083783035ccfea59efd2eef02959ebab52394768ad2d | PASS |
+| JXA Recursive folder #1 | 81c86cfea4aa7e54a260556ee41ff90b27e832c9c11afee3287c2cf5e494d0b5 | cccc317da372fd969d49083783035ccfea59efd2eef02959ebab52394768ad2d | PASS |
+| JXA Recursive folder #2 | 81c86cfea4aa7e54a260556ee41ff90b27e832c9c11afee3287c2cf5e494d0b5 | cccc317da372fd969d49083783035ccfea59efd2eef02959ebab52394768ad2d | PASS |
 | Automator single MP4 | 81c86cfea4aa7e54a260556ee41ff90b27e832c9c11afee3287c2cf5e494d0b5 | cccc317da372fd969d49083783035ccfea59efd2eef02959ebab52394768ad2d | PASS |
 | Automator recursive folder | 81c86cfea4aa7e54a260556ee41ff90b27e832c9c11afee3287c2cf5e494d0b5 | cccc317da372fd969d49083783035ccfea59efd2eef02959ebab52394768ad2d | PASS |
 | Automator Path object MP4 | 81c86cfea4aa7e54a260556ee41ff90b27e832c9c11afee3287c2cf5e494d0b5 | cccc317da372fd969d49083783035ccfea59efd2eef02959ebab52394768ad2d | PASS |
 | Automator Path object folder #1 | 81c86cfea4aa7e54a260556ee41ff90b27e832c9c11afee3287c2cf5e494d0b5 | cccc317da372fd969d49083783035ccfea59efd2eef02959ebab52394768ad2d | PASS |
 | Automator Path object folder #2 | 81c86cfea4aa7e54a260556ee41ff90b27e832c9c11afee3287c2cf5e494d0b5 | cccc317da372fd969d49083783035ccfea59efd2eef02959ebab52394768ad2d | PASS |
 
-- PASS：Node 与 JXA 对单文件（`.mp4`/`.srt`）及递归目录的 `cueDigest`、`timelineDigest` SHA256 完全一致。
-- PASS：Automator 版本顶层定义在 `run(input, parameters)` 之前，兼容 Finder `Path(...)` 对象与递归目录。
+- PASS：Node 与当前系统原生宿主（macOS JXA / Automator 或 Windows WSH `cscript.exe`）对 `tests/sample.mp4`、`tests/test.mp4` 与递归目录输出的 `cueDigest`、`timelineDigest` 和匹配字幕文本完全一致。
 - PASS：缺失输入与缺少同名 `.srt` 的 `.mp4` 均明确拒绝执行。
 - 日志：tests/output/directory-*.log
 
-## CI 最终阶段状态
+## CI 最终阶段状态 (macos-latest)
 
 - npm ci: **SUCCESS**
 - Doctor: **SUCCESS**
 - TypeScript typecheck: **SUCCESS**
-- Unit + JXA probe: **SUCCESS**
-- Node/JXA directory & Automator SHA256: **SUCCESS**
+- Unit + Native probe: **SUCCESS**
+- Node/Native SHA256 parity: **SUCCESS**
+
+## 失败阶段日志摘要
+
+- 无，所有必要阶段通过。
+
+---
+
+# QuickTime Subtitle — 跨平台原生能力与单元测试报告 (win32)
+
+- 测试时间 (UTC): 2026-12-18T07:36:07.625Z
+- 系统: win32 x64
+- Node.js: v24.24.0
+- GitHub SHA: ee148cafc12a4c68d0be0a327f1a6a5b3f1fa6e9
+- GitHub Run: 50249392831
+
+## 测试状态
+
+| 测试 | 结果 | 日志 |
+|---|---|---|
+| Node.js TypeScript 单元测试 | PASS | tests/output/unit-tests.log |
+| WSH / ActiveX 原生能力探针 | PASS | tests/output/wsh.log |
+
+## 宿主全局接口类型 (typeof)
+
+| Global | 类型 |
+|---|---|
+| ActiveXObject | function |
+| Enumerator | function |
+| ScriptEngine | function |
+| VBArray | function |
+| WScript | object |
+
+## 原生能力边界矩阵
+
+| 能力 | 状态 | 详情 |
+|---|---|---|
+| activex.adodb_utf8_srt_roundtrip | supported | ADODB.Stream + VBArray UTF-8 SRT roundtrip success |
+| activex.fso_import | supported | Scripting.FileSystemObject available |
+| activex.shell_env_bridge | supported | WScript.Shell CurrentDirectory and PROCESS environment available |
+| activex.wmp_rot_attachment | not_tested | WMPlayer.OCX creates an isolated background COM instance and does not attach to desktop wmplayer.exe |
+| activex.wmplayer_ocx | supported | WMPlayer.OCX v12.0.26100.33648; audioCount=0; test.mp4 duration=16s |
+| wsh.engine_info | supported | JScript 11.0.16384 (arch=AMD64) |
+
+## 失败项
+
+- 无
+
+完整 stdout/stderr 见 GitHub Actions 上传的 tests/output/ 日志。
+
+## MP4/SRT 与递归目录：Node vs 原生宿主 SHA256 对照 (win32)
+
+| 测试 | Cue SHA256 | Timeline SHA256 | 结果 |
+|---|---|---|---|
+| WSH 64-bit Single sample.mp4 (--dry-run) | 81c86cfea4aa7e54a260556ee41ff90b27e832c9c11afee3287c2cf5e494d0b5 | cccc317da372fd969d49083783035ccfea59efd2eef02959ebab52394768ad2d | PASS |
+| WSH 64-bit Single sample.mp4 (--at 1.0) | 81c86cfea4aa7e54a260556ee41ff90b27e832c9c11afee3287c2cf5e494d0b5 | 34b1eddf903b54c5c6620f42fde3b30db7d0c72ba9c24d8a249af3a43697c71f | PASS |
+| WSH 64-bit Relative test.mp4 (--at 4.0) | 45a1f470cb257d87e74db48272db787734c12afc2d0a40a03a4ac4c2563646a4 | e74307ae5f1d6eec1a9359b93c331962eeceb39905c0110b1e95ae7ef4ec98bc | PASS |
+| WSH Outside CWD standalone test.srt (--at 4.0) | 45a1f470cb257d87e74db48272db787734c12afc2d0a40a03a4ac4c2563646a4 | e74307ae5f1d6eec1a9359b93c331962eeceb39905c0110b1e95ae7ef4ec98bc | PASS |
+| WSH 64-bit Case-insensitive .SRT + .MP4 | 81c86cfea4aa7e54a260556ee41ff90b27e832c9c11afee3287c2cf5e494d0b5 | cccc317da372fd969d49083783035ccfea59efd2eef02959ebab52394768ad2d | PASS |
+| WSH 64-bit Recursive folder #1 | 81c86cfea4aa7e54a260556ee41ff90b27e832c9c11afee3287c2cf5e494d0b5 | cccc317da372fd969d49083783035ccfea59efd2eef02959ebab52394768ad2d | PASS |
+| WSH 64-bit Recursive folder #2 | 81c86cfea4aa7e54a260556ee41ff90b27e832c9c11afee3287c2cf5e494d0b5 | cccc317da372fd969d49083783035ccfea59efd2eef02959ebab52394768ad2d | PASS |
+| WSH 32-bit SysWOW64 test.mp4 (--at 4.0) | 45a1f470cb257d87e74db48272db787734c12afc2d0a40a03a4ac4c2563646a4 | e74307ae5f1d6eec1a9359b93c331962eeceb39905c0110b1e95ae7ef4ec98bc | PASS |
+
+- PASS：Node 与当前系统原生宿主（macOS JXA / Automator 或 Windows WSH `cscript.exe`）对 `tests/sample.mp4`、`tests/test.mp4` 与递归目录输出的 `cueDigest`、`timelineDigest` 和匹配字幕文本完全一致。
+- PASS：缺失输入与缺少同名 `.srt` 的 `.mp4` 均明确拒绝执行。
+- 日志：tests/output/directory-*.log
+
+## CI 最终阶段状态 (windows-latest)
+
+- npm ci: **SUCCESS**
+- Doctor: **SUCCESS**
+- TypeScript typecheck: **SUCCESS**
+- Unit + Native probe: **SUCCESS**
+- Node/Native SHA256 parity: **SUCCESS**
 
 ## 失败阶段日志摘要
 
