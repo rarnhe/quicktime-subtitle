@@ -1,10 +1,10 @@
 # QuickTime Subtitle — macOS JXA 能力与单元测试报告
 
-- 测试时间 (UTC): 2026-12-18T07:03:05.173Z
+- 测试时间 (UTC): 2026-12-18T07:16:38.681Z
 - 系统: ProductName:		macOS; ProductVersion:		26.7.3; BuildVersion:		25G342
 - Node.js: v24.23.0
-- GitHub SHA: bfb032c4a7efc04b1f7a39b914f2c93d78014d16
-- GitHub Run: 50244855663
+- GitHub SHA: d3209acd4ca6681f0017bfd4131d2352075aba56
+- GitHub Run: 50246739606
 
 ## 测试状态
 
@@ -40,7 +40,7 @@
 | objc.global | supported | API present; not invoked |
 | objc.process_env_bridge | supported | NSProcessInfo.environment and cwd available |
 | objc.register_subclass_api | supported | API present; not invoked |
-| objc.register_subclass_nstimer | supported | ObjC.registerSubclass + NSTimer fired 2 tick(s) |
+| objc.register_subclass_nstimer | supported | ObjC.registerSubclass + NSTimer fired 3 tick(s) |
 
 ## 测量限制
 
