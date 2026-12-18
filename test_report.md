@@ -1,17 +1,17 @@
 # QuickTime Subtitle — macOS & Windows 双轨测试报告
 
-- GitHub Run: 50265021491
-- GitHub SHA: 7037900e61f86b1dd5022fa02b3ee015f55b511f
+- GitHub Run: 50345708458
+- GitHub SHA: 9937c7c340dec1b9439227d294476df83b2daf24
 
 ---
 
 # QuickTime Subtitle — 跨平台原生能力与单元测试报告 (darwin)
 
-- 测试时间 (UTC): 2026-12-18T09:19:38.320Z
+- 测试时间 (UTC): 2026-12-18T17:12:31.027Z
 - 系统: ProductName:		macOS; ProductVersion:		26.7.3; BuildVersion:		25G342
-- Node.js: v24.23.0
-- GitHub SHA: 7037900e61f86b1dd5022fa02b3ee015f55b511f
-- GitHub Run: 50265021491
+- Node.js: v24.24.0
+- GitHub SHA: 9937c7c340dec1b9439227d294476df83b2daf24
+- GitHub Run: 50345708458
 
 ## 测试状态
 
@@ -47,7 +47,7 @@
 | objc.global | supported | API present; not invoked |
 | objc.process_env_bridge | supported | NSProcessInfo.environment and cwd available |
 | objc.register_subclass_api | supported | API present; not invoked |
-| objc.register_subclass_nstimer | supported | ObjC.registerSubclass + NSTimer fired 3 tick(s) |
+| objc.register_subclass_nstimer | supported | ObjC.registerSubclass + NSTimer fired 2 tick(s) |
 
 ## 失败项
 
@@ -91,11 +91,11 @@
 
 # QuickTime Subtitle — 跨平台原生能力与单元测试报告 (win32)
 
-- 测试时间 (UTC): 2026-12-18T09:19:48.321Z
+- 测试时间 (UTC): 2026-12-18T17:07:56.250Z
 - 系统: win32 x64
 - Node.js: v24.24.0
-- GitHub SHA: 7037900e61f86b1dd5022fa02b3ee015f55b511f
-- GitHub Run: 50265021491
+- GitHub SHA: 9937c7c340dec1b9439227d294476df83b2daf24
+- GitHub Run: 50345708458
 
 ## 测试状态
 
@@ -123,6 +123,7 @@
 | activex.shell_env_bridge | supported | WScript.Shell CurrentDirectory and PROCESS environment available |
 | activex.wmp_rot_attachment | not_tested | WMPlayer.OCX creates an isolated background COM instance and does not attach to desktop wmplayer.exe |
 | activex.wmplayer_ocx | supported | WMPlayer.OCX v12.0.26100.33648; audioCount=0; test.mp4 duration=16s |
+| dotnet.framework4_winforms_wpf_csc | supported | x64=C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe; x86=C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe |
 | wsh.engine_info | supported | JScript 11.0.16384 (arch=AMD64) |
 
 ## 失败项
@@ -143,6 +144,8 @@
 | WSH 64-bit Recursive folder #1 | 81c86cfea4aa7e54a260556ee41ff90b27e832c9c11afee3287c2cf5e494d0b5 | cccc317da372fd969d49083783035ccfea59efd2eef02959ebab52394768ad2d | PASS |
 | WSH 64-bit Recursive folder #2 | 81c86cfea4aa7e54a260556ee41ff90b27e832c9c11afee3287c2cf5e494d0b5 | cccc317da372fd969d49083783035ccfea59efd2eef02959ebab52394768ad2d | PASS |
 | WSH 32-bit SysWOW64 test.mp4 (--at 4.0) | 45a1f470cb257d87e74db48272db787734c12afc2d0a40a03a4ac4c2563646a4 | e74307ae5f1d6eec1a9359b93c331962eeceb39905c0110b1e95ae7ef4ec98bc | PASS |
+| WinUI WinForms+WPF (x64 csc.exe --self-test) | - | - | PASS |
+| WinUI WinForms+WPF (x86 csc.exe --self-test) | - | - | PASS |
 
 - PASS：Node 与当前系统原生宿主（macOS JXA / Automator 或 Windows WSH `cscript.exe`）对 `tests/sample.mp4`、`tests/test.mp4` 与递归目录输出的 `cueDigest`、`timelineDigest` 和匹配字幕文本完全一致。
 - PASS：缺失输入与缺少同名 `.srt` 的 `.mp4` 均明确拒绝执行。
