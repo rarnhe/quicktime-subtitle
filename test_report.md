@@ -1,17 +1,17 @@
 # QuickTime Subtitle — macOS & Windows 双轨测试报告
 
-- GitHub Run: 50249392831
-- GitHub SHA: ee148cafc12a4c68d0be0a327f1a6a5b3f1fa6e9
+- GitHub Run: 50265021491
+- GitHub SHA: 7037900e61f86b1dd5022fa02b3ee015f55b511f
 
 ---
 
 # QuickTime Subtitle — 跨平台原生能力与单元测试报告 (darwin)
 
-- 测试时间 (UTC): 2026-12-18T07:35:57.947Z
+- 测试时间 (UTC): 2026-12-18T09:19:38.320Z
 - 系统: ProductName:		macOS; ProductVersion:		26.7.3; BuildVersion:		25G342
-- Node.js: v24.24.0
-- GitHub SHA: ee148cafc12a4c68d0be0a327f1a6a5b3f1fa6e9
-- GitHub Run: 50249392831
+- Node.js: v24.23.0
+- GitHub SHA: 7037900e61f86b1dd5022fa02b3ee015f55b511f
+- GitHub Run: 50265021491
 
 ## 测试状态
 
@@ -47,7 +47,7 @@
 | objc.global | supported | API present; not invoked |
 | objc.process_env_bridge | supported | NSProcessInfo.environment and cwd available |
 | objc.register_subclass_api | supported | API present; not invoked |
-| objc.register_subclass_nstimer | supported | ObjC.registerSubclass + NSTimer fired 5 tick(s) |
+| objc.register_subclass_nstimer | supported | ObjC.registerSubclass + NSTimer fired 3 tick(s) |
 
 ## 失败项
 
@@ -91,11 +91,11 @@
 
 # QuickTime Subtitle — 跨平台原生能力与单元测试报告 (win32)
 
-- 测试时间 (UTC): 2026-12-18T07:36:07.625Z
+- 测试时间 (UTC): 2026-12-18T09:19:48.321Z
 - 系统: win32 x64
 - Node.js: v24.24.0
-- GitHub SHA: ee148cafc12a4c68d0be0a327f1a6a5b3f1fa6e9
-- GitHub Run: 50249392831
+- GitHub SHA: 7037900e61f86b1dd5022fa02b3ee015f55b511f
+- GitHub Run: 50265021491
 
 ## 测试状态
 
