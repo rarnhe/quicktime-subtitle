@@ -7,22 +7,45 @@ const path = require("node:path");
 const root = path.resolve(__dirname, "..");
 const report = path.join(root, "test_report.md");
 
+if (process.argv[2] === "--combine" && process.argv[3]) {
+  const dir = path.resolve(root, process.argv[3]);
+  const parts = [
+    "# QuickTime Subtitle — macOS & Windows 双轨测试报告",
+    "",
+    "- GitHub Run: " + (process.env.GITHUB_RUN_VAL || process.env.GITHUB_RUN_ID || "local"),
+    "- GitHub SHA: " + (process.env.GITHUB_SHA_VAL || process.env.GITHUB_SHA || "local"),
+    ""
+  ];
+  for (const label of ["macos-latest", "windows-latest"]) {
+    const candidate = path.join(dir, "quicktime-subtitle-validation-" + label, "test_report.md");
+    parts.push("---", "");
+    if (fs.existsSync(candidate)) {
+      parts.push(fs.readFileSync(candidate, "utf8").trim(), "");
+    } else {
+      parts.push("## " + label + " 测试报告缺失", "", "- FAIL: missing artifact report", "");
+    }
+  }
+  fs.writeFileSync(report, parts.join("\n") + "\n", "utf8");
+  process.exit(0);
+}
+
 const stages = [
   ["npm ci", "STAGE_DEPS", "npm-install.log"],
   ["Doctor", "STAGE_DOCTOR", "doctor.log"],
   ["TypeScript typecheck", "STAGE_TYPES", "typecheck.log"],
-  ["Unit + JXA probe", "STAGE_PROBES", "probes-runner.log"],
-  ["Node/JXA directory & Automator SHA256", "STAGE_DIRECTORY", "directory-runner.log"]
+  ["Unit + Native probe", "STAGE_PROBES", "probes-runner.log"],
+  ["Node/Native SHA256 parity", "STAGE_DIRECTORY", "directory-runner.log"]
 ];
 
+const osLabel = process.env.RUNNER_OS_LABEL || process.platform;
 if (!fs.existsSync(report)) {
   fs.writeFileSync(
     report,
-    "# QuickTime Subtitle — macOS JXA 测试报告\n\n- FAIL: earlier stages produced no report.\n"
+    "# QuickTime Subtitle 测试报告 (" + osLabel + ")\n\n- FAIL: earlier stages produced no report.\n"
   );
 }
 
-const lines = ["", "## CI 最终阶段状态", ""];
+const lines = ["", "## CI 最终阶段状态 (" + osLabel + ")", ""];
 for (const [name, env] of stages) {
   lines.push("- " + name + ": **" + (process.env[env] || "unknown").toUpperCase() + "**");
 }
@@ -42,7 +65,7 @@ for (const [name, , log] of failed) {
   } else {
     lines.push("- 日志不存在（该阶段可能未能启动）。", "");
   }
-  if (name === "Unit + JXA probe") {
+  if (name === "Unit + Native probe") {
     const unitLog = path.join(root, "tests/output/unit-tests.log");
     if (fs.existsSync(unitLog)) {
       const tail = fs

@@ -1,10 +1,11 @@
 /**
- * Core QuickTime subtitle pairing, playback sync state machine, and deterministic
- * CLI pipeline. Host-neutral: zero Node.js, Objective-C, or JXA imports.
+ * Core QuickTime / WMP subtitle pairing, playback sync state machine, and
+ * deterministic CLI pipeline. Host-neutral: zero Node, Objective-C, or ActiveX deps.
  */
 import type { FilePort } from "../ports/file-port";
 import type {
   LiveSessionSummary,
+  MediaMetadata,
   OverlayStyleOptions,
   PlayerPort,
   PlayerSnapshot,
@@ -15,6 +16,7 @@ import {
   basenamePath,
   dirnamePath,
   extnameLower,
+  isFilesystemRoot,
   isTemporaryOrHiddenName,
   joinPath,
   resolveFromCwd,
@@ -35,6 +37,7 @@ export interface PlayCliOptions {
   input: string;
   srtPath?: string;
   dryRun: boolean;
+  includeMediaInfo: boolean;
   atSeconds?: number;
   pollIntervalMs: number;
   offsetMs: number;
@@ -62,12 +65,13 @@ export interface SessionReport {
   queriedAtSeconds?: number;
   queriedText?: string;
   sampleFrames: Array<{ timeSeconds: number; text: string; visible: boolean }>;
+  mediaInfo?: MediaMetadata;
   liveSummary?: LiveSessionSummary;
 }
 
 export interface PlayBatchResult {
   schema: 1;
-  runtime: "Node" | "JXA";
+  runtime: "Node" | "JXA" | "WSH";
   mode: "dry-run" | "live";
   pollIntervalMs: number;
   discoveredCount: number;
@@ -87,9 +91,9 @@ export interface SubtitleSyncController {
 function usageMessage(): string {
   return (
     "Usage: <script> INPUT.(mp4|mov|m4v|srt) | INPUT_DIRECTORY " +
-    "[--srt FILE.srt] [--dry-run] [--at SECONDS] [--interval-ms 50..1000] " +
-    "[--offset-ms MS] [--font-size 12..96] [--opacity 0.1..1.0] " +
-    "[--click-through] [--level floating|status] [--max-ticks N]"
+    "[--srt FILE.srt] [--dry-run] [--media-info] [--at SECONDS] " +
+    "[--interval-ms 50..1000] [--offset-ms MS] [--font-size 12..96] " +
+    "[--opacity 0.1..1.0] [--click-through] [--level floating|status] [--max-ticks N]"
   );
 }
 
@@ -115,6 +119,7 @@ export function parsePlayArguments(
   let input: string | undefined;
   let srtPath: string | undefined;
   let dryRun = envDryRun;
+  let includeMediaInfo = false;
   let atSeconds: number | undefined;
   let pollIntervalMs = 120;
   let offsetMs = 0;
@@ -127,6 +132,9 @@ export function parsePlayArguments(
   for (let i = 0; i < argv.length; i++) {
     const arg = String(argv[i]);
     if (arg === "--dry-run") {
+      dryRun = true;
+    } else if (arg === "--media-info") {
+      includeMediaInfo = true;
       dryRun = true;
     } else if (arg === "--click-through") {
       clickThrough = true;
@@ -165,7 +173,7 @@ export function parsePlayArguments(
       windowLevel = value;
     } else if (arg === "--max-ticks") {
       const value = parseFiniteNumber(readNextValue(argv, i++, arg), arg);
-      if (!Number.isInteger(value) || value <= 0) {
+      if (Math.floor(value) !== value || value <= 0) {
         throw new Error("--max-ticks must be a positive integer");
       }
       maxTicks = value;
@@ -189,6 +197,7 @@ export function parsePlayArguments(
     input,
     ...(srtPath !== undefined ? { srtPath } : {}),
     dryRun,
+    includeMediaInfo,
     ...(atSeconds !== undefined ? { atSeconds } : {}),
     pollIntervalMs,
     offsetMs,
@@ -253,7 +262,13 @@ function walkDirectory(root: string, port: FilePort): { videos: string[]; srts: 
 
     for (let i = entries.length - 1; i >= 0; i--) {
       const entry = entries[i];
-      if (!entry.name || entry.name === "." || entry.name === ".." || entry.name.includes("/")) {
+      if (
+        !entry.name ||
+        entry.name === "." ||
+        entry.name === ".." ||
+        entry.name.includes("/") ||
+        entry.name.includes("\\")
+      ) {
         throw new Error("Unsafe directory entry: " + entry.name);
       }
       if (isTemporaryOrHiddenName(entry.name)) continue;
@@ -281,13 +296,21 @@ export function resolveMediaSessions(
   options: PlayCliOptions,
   port: FilePort
 ): MediaDiscoveryResult {
-  const rawTrimmed = options.input.replace(/\/+$/, "") || (options.input.startsWith("/") ? "/" : ".");
-  if (rawTrimmed === "/" || rawTrimmed === "." || rawTrimmed === ".." || rawTrimmed.endsWith("/..")) {
+  const slashInput = options.input.replace(/\\/g, "/");
+  const rawTrimmed =
+    slashInput.replace(/\/+$/, "") || (slashInput.startsWith("/") ? "/" : ".");
+  if (
+    rawTrimmed === "/" ||
+    rawTrimmed === "." ||
+    rawTrimmed === ".." ||
+    rawTrimmed.endsWith("/..") ||
+    /^[a-zA-Z]:$/.test(rawTrimmed)
+  ) {
     throw new Error("Specify a named file or directory, not filesystem root/current directory");
   }
 
   const target = resolveFromCwd(port.cwd(), options.input);
-  if (target === "/") {
+  if (isFilesystemRoot(target)) {
     throw new Error("Specify a named file or directory, not filesystem root");
   }
 
@@ -299,7 +322,10 @@ export function resolveMediaSessions(
       let srtPath: string | null = null;
       if (options.srtPath) {
         const resolvedSrt = resolveFromCwd(port.cwd(), options.srtPath);
-        if (port.stat(resolvedSrt) !== "file" || !SUBTITLE_EXTENSIONS.has(extnameLower(resolvedSrt))) {
+        if (
+          port.stat(resolvedSrt) !== "file" ||
+          !SUBTITLE_EXTENSIONS.has(extnameLower(resolvedSrt))
+        ) {
           throw new Error("Explicit --srt file missing or not a .srt file: " + resolvedSrt);
         }
         srtPath = resolvedSrt;
@@ -467,7 +493,7 @@ export function runPlayCli(
   argv: readonly string[],
   filePort: FilePort,
   playerPort: PlayerPort,
-  runtime: "Node" | "JXA"
+  runtime: "Node" | "JXA" | "WSH"
 ): PlayBatchResult {
   const envDryRun = filePort.getEnv("QUICKTIME_SUBTITLE_DRY_RUN") === "1";
   const options = parsePlayArguments(argv, envDryRun);
@@ -518,6 +544,14 @@ export function runPlayCli(
         queriedText = findSubtitleTextFromIndex(queryIndex, queryTime);
       }
 
+      let mediaInfo: MediaMetadata | undefined;
+      if (options.includeMediaInfo && pair.videoPath && playerPort.inspectMedia) {
+        const inspected = playerPort.inspectMedia(pair.videoPath);
+        if (inspected) {
+          mediaInfo = inspected;
+        }
+      }
+
       let liveSummary: LiveSessionSummary | undefined;
       if (!options.dryRun) {
         const liveController = createSubtitleSyncController(cues, {
@@ -545,6 +579,7 @@ export function runPlayCli(
           ? { queriedAtSeconds: options.atSeconds, queriedText: queriedText ?? "" }
           : {}),
         sampleFrames,
+        ...(mediaInfo ? { mediaInfo } : {}),
         ...(liveSummary ? { liveSummary } : {})
       });
     } catch (error) {

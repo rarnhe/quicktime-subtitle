@@ -1,10 +1,10 @@
 /**
- * Pure TypeScript UTF-8 encoder and FIPS 180-4 SHA-256 implementation.
- * Zero Node.js or WebCrypto dependencies so Node V8 and macOS JXA JavaScriptCore
- * compute identical digests.
+ * Pure TypeScript UTF-8/UTF-16 codec and FIPS 180-4 SHA-256 implementation.
+ * ES3-safe (no TypedArrays, DataView, or TextDecoder) so Node V8, macOS JXA,
+ * and Windows WSH Classic JScript compute identical digests.
  */
 
-const SHA256_K = new Uint32Array([
+const SHA256_K = [
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
   0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
   0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
@@ -13,17 +13,17 @@ const SHA256_K = new Uint32Array([
   0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
   0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
   0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
-]);
+];
 
-const SHA256_INIT = new Uint32Array([
+const SHA256_INIT = [
   0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
   0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
-]);
+];
 
-export function encodeUtf8(input: string): Uint8Array {
+export function encodeUtf8(input: string): number[] {
   const bytes: number[] = [];
   for (let i = 0; i < input.length; i++) {
-    let code = input.charCodeAt(i);
+    const code = input.charCodeAt(i);
     if (code < 0x80) {
       bytes.push(code);
     } else if (code < 0x800) {
@@ -48,36 +48,126 @@ export function encodeUtf8(input: string): Uint8Array {
       bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
     }
   }
-  return new Uint8Array(bytes);
+  return bytes;
+}
+
+export function decodeUtf8(data: ArrayLike<number>, startOffset = 0): string {
+  const limit = data.length;
+  const pieces: string[] = [];
+  let s = "";
+  for (let i = startOffset; i < limit; ) {
+    const a = data[i++] & 0xff;
+    let code = a;
+    let n = 0;
+    let min = 0;
+    if (a >= 0xf0 && a <= 0xf4) {
+      code = a & 7;
+      n = 3;
+      min = 0x10000;
+    } else if (a >= 0xe0 && a <= 0xef) {
+      code = a & 15;
+      n = 2;
+      min = 0x800;
+    } else if (a >= 0xc2 && a <= 0xdf) {
+      code = a & 31;
+      n = 1;
+      min = 0x80;
+    } else if (a >= 0x80) {
+      throw new Error("Invalid UTF-8 byte sequence");
+    }
+    for (let j = 0; j < n; j++) {
+      if (i >= limit) {
+        throw new Error("Invalid UTF-8 continuation");
+      }
+      const b = data[i++] & 0xff;
+      if ((b & 0xc0) !== 0x80) {
+        throw new Error("Invalid UTF-8 continuation");
+      }
+      code = (code << 6) | (b & 0x3f);
+    }
+    if (code < min || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
+      throw new Error("Invalid Unicode scalar value");
+    }
+    if (code > 0xffff) {
+      code -= 0x10000;
+      s += String.fromCharCode(0xd800 + (code >>> 10), 0xdc00 + (code & 1023));
+    } else {
+      s += String.fromCharCode(code);
+    }
+    if (s.length >= 8192) {
+      pieces.push(s);
+      s = "";
+    }
+  }
+  pieces.push(s);
+  return pieces.join("");
+}
+
+export function decodeTextBytes(data: ArrayLike<number>): string {
+  if (data.length >= 2) {
+    const b0 = data[0] & 0xff;
+    const b1 = data[1] & 0xff;
+    if (b0 === 0xff && b1 === 0xfe) {
+      const pieces: string[] = [];
+      let s = "";
+      for (let i = 2; i + 1 < data.length; i += 2) {
+        s += String.fromCharCode((data[i] & 0xff) | ((data[i + 1] & 0xff) << 8));
+        if (s.length >= 8192) {
+          pieces.push(s);
+          s = "";
+        }
+      }
+      pieces.push(s);
+      return pieces.join("");
+    }
+    if (b0 === 0xfe && b1 === 0xff) {
+      const pieces: string[] = [];
+      let s = "";
+      for (let i = 2; i + 1 < data.length; i += 2) {
+        s += String.fromCharCode(((data[i] & 0xff) << 8) | (data[i + 1] & 0xff));
+        if (s.length >= 8192) {
+          pieces.push(s);
+          s = "";
+        }
+      }
+      pieces.push(s);
+      return pieces.join("");
+    }
+  }
+  return decodeUtf8(data, 0);
 }
 
 function rotr(x: number, n: number): number {
   return (x >>> n) | (x << (32 - n));
 }
 
-export function sha256Bytes(data: Uint8Array): string {
+export function sha256Bytes(data: ArrayLike<number>): string {
   const len = data.length;
-  const bitLenHi = Math.floor((len * 8) / 0x100000000);
-  const bitLenLo = (len * 8) >>> 0;
-  const paddedLen = Math.ceil((len + 9) / 64) * 64;
-  const padded = new Uint8Array(paddedLen);
-  padded.set(data, 0);
-  padded[len] = 0x80;
-  const view = new DataView(padded.buffer);
-  view.setUint32(paddedLen - 8, bitLenHi, false);
-  view.setUint32(paddedLen - 4, bitLenLo, false);
+  const end = Math.ceil((len + 9) / 64) * 64;
+  const bits = len * 8;
+  const at = (i: number): number =>
+    i < len
+      ? data[i] & 0xff
+      : i === len
+        ? 0x80
+        : i >= end - 8
+          ? Math.floor(bits / Math.pow(256, end - 1 - i)) & 0xff
+          : 0;
 
-  const hash = new Uint32Array(SHA256_INIT);
-  const w = new Uint32Array(64);
+  const hash = SHA256_INIT.slice();
+  const w: number[] = new Array(64);
 
-  for (let offset = 0; offset < paddedLen; offset += 64) {
+  for (let offset = 0; offset < end; offset += 64) {
     for (let i = 0; i < 16; i++) {
-      w[i] = view.getUint32(offset + i * 4, false);
+      const j = offset + i * 4;
+      w[i] = (at(j) << 24) | (at(j + 1) << 16) | (at(j + 2) << 8) | at(j + 3);
     }
     for (let i = 16; i < 64; i++) {
-      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
-      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
-      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+      const a = w[i - 15];
+      const b = w[i - 2];
+      const s0 = rotr(a, 7) ^ rotr(a, 18) ^ (a >>> 3);
+      const s1 = rotr(b, 17) ^ rotr(b, 19) ^ (b >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
     }
 
     let a = hash[0];
@@ -87,39 +177,35 @@ export function sha256Bytes(data: Uint8Array): string {
     let e = hash[4];
     let f = hash[5];
     let g = hash[6];
-    let h = hash[7];
+    let z = hash[7];
 
     for (let i = 0; i < 64; i++) {
       const s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
       const ch = (e & f) ^ (~e & g);
-      const temp1 = (h + s1 + ch + SHA256_K[i] + w[i]) >>> 0;
+      const t1 = (z + s1 + ch + SHA256_K[i] + w[i]) | 0;
       const s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
       const maj = (a & b) ^ (a & c) ^ (b & c);
-      const temp2 = (s0 + maj) >>> 0;
+      const t2 = (s0 + maj) | 0;
 
-      h = g;
+      z = g;
       g = f;
       f = e;
-      e = (d + temp1) >>> 0;
+      e = (d + t1) | 0;
       d = c;
       c = b;
       b = a;
-      a = (temp1 + temp2) >>> 0;
+      a = (t1 + t2) | 0;
     }
 
-    hash[0] = (hash[0] + a) >>> 0;
-    hash[1] = (hash[1] + b) >>> 0;
-    hash[2] = (hash[2] + c) >>> 0;
-    hash[3] = (hash[3] + d) >>> 0;
-    hash[4] = (hash[4] + e) >>> 0;
-    hash[5] = (hash[5] + f) >>> 0;
-    hash[6] = (hash[6] + g) >>> 0;
-    hash[7] = (hash[7] + h) >>> 0;
+    const v = [a, b, c, d, e, f, g, z];
+    for (let i = 0; i < 8; i++) {
+      hash[i] = (hash[i] + v[i]) | 0;
+    }
   }
 
   let hex = "";
   for (let i = 0; i < 8; i++) {
-    hex += hash[i].toString(16).padStart(8, "0");
+    hex += ("00000000" + (hash[i] >>> 0).toString(16)).slice(-8);
   }
   return hex;
 }

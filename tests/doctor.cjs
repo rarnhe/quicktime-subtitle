@@ -12,10 +12,14 @@ const required = [
   "tsconfig.json",
   "src/hosts/node.ts",
   "src/hosts/jxa.ts",
+  "src/hosts/wsh.ts",
+  "src/hosts/wsh-legacy.js",
   "src/adapters/node-fs.ts",
   "src/adapters/node-player.ts",
   "src/adapters/cocoa-fs.ts",
   "src/adapters/cocoa-player.ts",
+  "src/adapters/activex-fs.ts",
+  "src/adapters/activex-player.ts",
   "src/core/srt.ts",
   "src/core/play.ts",
   "src/ports/file-port.ts",
@@ -24,9 +28,12 @@ const required = [
   "src/shared/sha256.ts",
   "tests/sample.mp4",
   "tests/sample.srt",
+  "tests/test.mp4",
+  "tests/test.srt",
   "tests/unit.test.ts",
   "tests/test-utils.ts",
   "tests/probe.js",
+  "tests/probe.wsh.js",
   "tests/run-probes.ts",
   "tests/run-directory.ts",
   "tests/summarize-ci.cjs"
@@ -43,8 +50,8 @@ output("INFO", "Node: " + process.version + "; OS: " + process.platform);
 if (Number(process.versions.node.split(".")[0]) < 22) {
   failures.push("Node.js 22 or later is required.");
 }
-if (process.platform !== "darwin") {
-  output("WARN", "JXA execution requires macOS.");
+if (process.platform !== "darwin" && process.platform !== "win32") {
+  output("WARN", "Native host execution requires macOS (JXA) or Windows (WSH).");
 }
 
 for (const file of required) {
@@ -55,7 +62,25 @@ for (const file of required) {
   }
 }
 
-for (const dep of ["tsx", "esbuild", "typescript", "@types/node"]) {
+const testMp4Path = path.join(root, "tests", "test.mp4");
+if (fs.existsSync(testMp4Path)) {
+  const bytes = fs.statSync(testMp4Path).size;
+  if (bytes <= 1000 || bytes >= 5 * 1024 * 1024) {
+    failures.push("tests/test.mp4 must be between 1KB and 5MB, got " + bytes);
+  } else {
+    output("OK", "tests/test.mp4 size=" + bytes + " bytes (< 5MB)");
+  }
+}
+
+for (const dep of [
+  "tsx",
+  "esbuild",
+  "typescript",
+  "@types/node",
+  "@babel/core",
+  "@babel/preset-env",
+  "acorn"
+]) {
   if (!fs.existsSync(path.join(root, "node_modules", ...dep.split("/")))) {
     failures.push("Dependency missing: " + dep + " (run npm ci)");
   } else {
@@ -73,7 +98,19 @@ function walk(dir, predicate, message) {
   }
 }
 
-walk(path.join(root, "src"), (file) => !file.endsWith(".ts"), "Non-TypeScript application source: ");
+walk(
+  path.join(root, "src"),
+  (file) => {
+    const rel = path.relative(root, file).replace(/\\/g, "/");
+    return !file.endsWith(".ts") && rel !== "src/hosts/wsh-legacy.js";
+  },
+  "Unexpected non-TypeScript source under src/: "
+);
+walk(
+  path.join(root, "src", "adapters"),
+  (file) => !/^(?:activex|cocoa|node)-/.test(path.basename(file)),
+  "Adapter filename must start with activex-, cocoa-, or node-: "
+);
 walk(path.join(root, "tests"), (file) => file.endsWith(".py"), "Python test file is not allowed: ");
 
 for (const failure of failures) {
@@ -84,5 +121,5 @@ if (failures.length) {
   output("HELP", "Run: npm ci && npm run doctor && npm test");
   process.exitCode = 1;
 } else {
-  output("PASS", "QuickTime Subtitle TypeScript/JXA checkout and dependencies are ready.");
+  output("PASS", "QuickTime Subtitle dual-platform TypeScript/JXA/WSH checkout is ready.");
 }

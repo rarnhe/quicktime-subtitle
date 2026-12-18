@@ -1,4 +1,6 @@
-export const PROBE_PREFIX = "JXA_RESULT=";
+export const JXA_PROBE_PREFIX = "JXA_RESULT=";
+export const WSH_PROBE_PREFIX = "WSH_RESULT=";
+export const PROBE_PREFIX = JXA_PROBE_PREFIX;
 
 export interface CapabilityEntry {
   status: "supported" | "unavailable" | "error" | "not_tested";
@@ -13,7 +15,7 @@ export interface CapabilityResult {
 
 export interface BatchResult extends Record<string, unknown> {
   schema: 1;
-  runtime: "Node" | "JXA";
+  runtime: "Node" | "JXA" | "WSH";
   mode: "dry-run" | "live";
   pollIntervalMs: number;
   discoveredCount: number;
@@ -61,20 +63,23 @@ function parseObjectAt(input: string): unknown {
 
 export function extractPrefixedJson<T>(
   output: string,
-  prefix: string,
+  prefixes: string | readonly string[],
   validate: (value: unknown) => value is T
 ): T {
+  const list = typeof prefixes === "string" ? [prefixes] : prefixes;
   for (const line of output.split(/\r?\n/)) {
-    const at = line.indexOf(prefix);
-    if (at < 0) continue;
-    try {
-      const value = parseObjectAt(line.slice(at + prefix.length));
-      if (validate(value)) return value;
-    } catch {
-      /* Ignore malformed markers; a later valid result may follow. */
+    for (const prefix of list) {
+      const at = line.indexOf(prefix);
+      if (at < 0) continue;
+      try {
+        const value = parseObjectAt(line.slice(at + prefix.length));
+        if (validate(value)) return value;
+      } catch {
+        /* Ignore malformed markers; a later valid result may follow. */
+      }
     }
   }
-  throw new Error("Structured JSON marker not found or invalid: " + prefix);
+  throw new Error("Structured JSON marker not found or invalid: " + list.join("|"));
 }
 
 function isCapabilityResult(value: unknown): value is CapabilityResult {
@@ -92,14 +97,18 @@ function isCapabilityResult(value: unknown): value is CapabilityResult {
 }
 
 export function extractProbeResult(output: string): CapabilityResult {
-  return extractPrefixedJson(output, PROBE_PREFIX, isCapabilityResult);
+  return extractPrefixedJson(
+    output,
+    [JXA_PROBE_PREFIX, WSH_PROBE_PREFIX],
+    isCapabilityResult
+  );
 }
 
 function isBatchResult(value: unknown): value is BatchResult {
   return (
     isRecord(value) &&
     value.schema === 1 &&
-    (value.runtime === "Node" || value.runtime === "JXA") &&
+    (value.runtime === "Node" || value.runtime === "JXA" || value.runtime === "WSH") &&
     (value.mode === "dry-run" || value.mode === "live") &&
     typeof value.pollIntervalMs === "number" &&
     typeof value.discoveredCount === "number" &&

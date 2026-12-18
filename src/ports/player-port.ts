@@ -1,4 +1,4 @@
-/** Host-neutral player & floating subtitle overlay contract. */
+/** Host-neutral player, media inspection & floating subtitle overlay contract. */
 export type WindowLevelMode = "floating" | "status";
 
 export interface OverlayStyleOptions {
@@ -6,6 +6,17 @@ export interface OverlayStyleOptions {
   backgroundOpacity: number;
   clickThrough: boolean;
   windowLevel: WindowLevelMode;
+}
+
+export interface MediaMetadata {
+  engine: string;
+  playerVersion: string;
+  title: string;
+  author: string;
+  album: string;
+  durationSeconds: number;
+  durationString: string;
+  bitrate: string;
 }
 
 export interface PlayerSnapshot {
@@ -40,4 +51,5 @@ export interface LiveSessionSummary {
 
 export interface PlayerPort {
   runLiveSession(request: LiveSessionRequest): LiveSessionSummary;
+  inspectMedia?(videoPath: string): MediaMetadata | null;
 }

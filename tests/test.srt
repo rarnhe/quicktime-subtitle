@@ -1,0 +1,29 @@
+1
+00:00:00,500 --> 00:00:03,000
+你好，QuickTime & Windows Media Player 外挂字幕测试！
+Hello! Dual-platform external subtitle bar test (00:00.5 - 00:03.0).
+
+2
+00:00:03,200 --> 00:00:06,000
+第 2 段：支持 macOS JXA + AppKit 原生悬浮字幕条
+Segment 2: macOS QuickTime Player floating NSPanel overlay.
+
+3
+00:00:06,200 --> 00:00:09,000
+第 3 段：支持 Windows WSH (cscript/wscript) + WMPlayer.OCX
+Segment 3: Windows WSH Classic JScript + ActiveX COM playback.
+
+4
+00:00:09,200 --> 00:00:12,000
+<i>第 4 段：支持自动去除 HTML 与 {\an8} ASS 特效标签</i>
+Segment 4: Automatic HTML/ASS tag cleanup & bilingual sync.
+
+5
+00:00:12,200 --> 00:00:14,000
+第 5 段：毫秒级二分查找定位，零外部运行时依赖
+Segment 5: O(log N) binary-search cue matching with zero runtime deps.
+
+6
+00:00:14,000 --> 00:00:15,500
+第 6 段：本地测试视频与字幕校验完成！
+Segment 6: Local verification fixture playback complete.

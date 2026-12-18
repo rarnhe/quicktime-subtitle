@@ -1,6 +1,6 @@
 /**
  * Pure TypeScript SRT parser and O(log N) binary-search cue lookup.
- * Host-neutral: zero Node.js, Objective-C, or JXA dependencies.
+ * Host-neutral and ES3-safe: zero Node.js, Objective-C, ActiveX, or TypedArray deps.
  */
 
 export interface SubtitleCue {
@@ -12,16 +12,17 @@ export interface SubtitleCue {
 
 export interface SubtitleIndex {
   cues: readonly SubtitleCue[];
-  prefixMaxEnd: Float64Array;
+  prefixMaxEnd: readonly number[];
 }
 
 const TIMESTAMP_RE = /^\s*(\d{1,3}):([0-5]\d):([0-5]\d)[,.](\d{1,3})\s*$/;
 const TIMING_LINE_RE =
   /^\s*(\d{1,3}:[0-5]\d:[0-5]\d[,.]\d{1,3})\s*-->\s*(\d{1,3}:[0-5]\d:[0-5]\d[,.]\d{1,3})(?:\s+.*)?$/;
 
-const indexCache = typeof WeakMap !== "undefined"
-  ? new WeakMap<readonly SubtitleCue[], { length: number; index: SubtitleIndex }>()
-  : null;
+const indexCache =
+  typeof WeakMap !== "undefined"
+    ? new WeakMap<readonly SubtitleCue[], { length: number; index: SubtitleIndex }>()
+    : null;
 
 export function parseSrtTimestamp(raw: string): number {
   const match = TIMESTAMP_RE.exec(raw);
@@ -31,7 +32,7 @@ export function parseSrtTimestamp(raw: string): number {
   const hours = Number(match[1]);
   const minutes = Number(match[2]);
   const seconds = Number(match[3]);
-  const millis = Number(match[4].padEnd(3, "0"));
+  const millis = Number((match[4] + "000").slice(0, 3));
   return (hours * 3600000 + minutes * 60000 + seconds * 1000 + millis) / 1000;
 }
 
@@ -41,7 +42,7 @@ export function stripSubtitleFormatting(text: string): string {
     .replace(/\{\\[^}]*\}/g, "");
   return withoutTags
     .split("\n")
-    .map((line) => line.trimEnd())
+    .map((line) => line.replace(/[ \t\r]+$/, ""))
     .join("\n")
     .trim();
 }
@@ -130,7 +131,7 @@ export function parseSrt(content: string, options?: { stripTags?: boolean }): Su
 }
 
 export function createSubtitleIndex(cues: readonly SubtitleCue[]): SubtitleIndex {
-  const prefixMaxEnd = new Float64Array(cues.length);
+  const prefixMaxEnd: number[] = new Array(cues.length);
   let maxEnd = -Infinity;
   for (let i = 0; i < cues.length; i++) {
     if (cues[i].end > maxEnd) {

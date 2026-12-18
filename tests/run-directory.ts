@@ -17,18 +17,22 @@ const OUTPUT = path.join(TESTS, "output");
 const REPORT = path.join(ROOT, "test_report.md");
 const SAMPLE_MP4 = path.join(TESTS, "sample.mp4");
 const SAMPLE_SRT = path.join(TESTS, "sample.srt");
+const TEST_MP4 = path.join(TESTS, "test.mp4");
+const TEST_SRT = path.join(TESTS, "test.srt");
 
 function run(
   name: string,
   command: string,
   args: string[],
-  extraEnv: Record<string, string> = {}
+  extraEnv: Record<string, string> = {},
+  cwd = ROOT
 ) {
   const res = spawnSync(command, args, {
-    cwd: ROOT,
+    cwd,
     encoding: "utf8",
     timeout: 120_000,
     maxBuffer: 16 * 1024 * 1024,
+    windowsHide: true,
     env: { ...process.env, ...extraEnv }
   });
   const stdout = typeof res.stdout === "string" ? res.stdout : "";
@@ -38,6 +42,8 @@ function run(
     path.join(OUTPUT, "directory-" + name + ".log"),
     "$ " +
       [command, ...args].join(" ") +
+      "\ncwd=" +
+      cwd +
       "\nexit=" +
       status +
       "\nSTDOUT:\n" +
@@ -52,7 +58,7 @@ function run(
 
 function checkBatch(
   res: ReturnType<typeof run>,
-  runtime: "Node" | "JXA",
+  runtime: "Node" | "JXA" | "WSH",
   expectedSessions: number,
   expectedSkipped = 0
 ): BatchResult {
@@ -76,27 +82,32 @@ function checkBatch(
 
 function main(): string[] {
   mkdirSync(OUTPUT, { recursive: true });
-  const build = spawnSync("npm", ["run", "build"], {
+  const build = spawnSync(process.execPath, [path.join(ROOT, "build.js")], {
     cwd: ROOT,
     encoding: "utf8",
-    timeout: 120_000
+    timeout: 120_000,
+    windowsHide: true
   });
   writeFileSync(
     path.join(OUTPUT, "directory-build.log"),
     "exit=" + build.status + "\n" + build.stdout + "\n" + build.stderr
   );
   if (build.status !== 0) {
-    throw new Error("JXA build failed: " + safe(build.stderr, 850));
+    throw new Error("Build failed: " + safe(build.stderr, 850));
   }
 
   const cliBundle = path.join(ROOT, "dist", "quicktime-subtitle.osascript.js");
   const automatorBundle = path.join(ROOT, "dist", "quicktime-subtitle.automator.js");
+  const wshBundle = path.join(ROOT, "dist", "quicktime-subtitle.cscript.js");
 
-  if (!existsSync(cliBundle) || statSync(cliBundle).size < 10_000) {
-    throw new Error("JXA CLI bundle missing");
-  }
-  if (!existsSync(automatorBundle) || statSync(automatorBundle).size < 10_000) {
-    throw new Error("Automator standalone bundle missing");
+  for (const [label, bundlePath] of [
+    ["JXA CLI", cliBundle],
+    ["Automator", automatorBundle],
+    ["WSH cscript", wshBundle]
+  ] as const) {
+    if (!existsSync(bundlePath) || statSync(bundlePath).size < 10_000) {
+      throw new Error(label + " bundle missing: " + bundlePath);
+    }
   }
 
   const automatorSource = readFileSync(automatorBundle, "utf8");
@@ -112,25 +123,24 @@ function main(): string[] {
   }
 
   const dryEnv = { QUICKTIME_SUBTITLE_DRY_RUN: "1" };
-  const node = (name: string, args: string[]) =>
-    run(name, "npx", ["--no-install", "tsx", "src/hosts/node.ts", ...args], dryEnv);
-  const jxa = (name: string, args: string[]) =>
-    run(name, cliBundle, args, dryEnv);
+  const tsxCli = path.join(ROOT, "node_modules", "tsx", "dist", "cli.mjs");
+  const node = (name: string, args: string[], cwd = ROOT) =>
+    run(name, process.execPath, [tsxCli, path.join(ROOT, "src", "hosts", "node.ts"), ...args], dryEnv, cwd);
 
   const lines = [
-    "## MP4/SRT 与递归目录：Node / JXA SHA256 对照",
+    "## MP4/SRT 与递归目录：Node vs 原生宿主 SHA256 对照 (" + mdEscape(process.platform) + ")",
     "",
     "| 测试 | Cue SHA256 | Timeline SHA256 | 结果 |",
     "|---|---|---|---|"
   ];
 
-  const assertParity = (label: string, nodeRes: BatchResult, jxaRes: BatchResult) => {
-    if (nodeRes.sessionCount !== jxaRes.sessionCount) {
+  const assertParity = (label: string, aRes: BatchResult, bRes: BatchResult) => {
+    if (aRes.sessionCount !== bRes.sessionCount) {
       throw new Error(label + " sessionCount mismatch");
     }
-    for (let i = 0; i < nodeRes.sessions.length; i++) {
-      const a = nodeRes.sessions[i];
-      const b = jxaRes.sessions[i];
+    for (let i = 0; i < aRes.sessions.length; i++) {
+      const a = aRes.sessions[i];
+      const b = bRes.sessions[i];
       if (
         a.cueCount !== b.cueCount ||
         a.cueDigest !== b.cueDigest ||
@@ -138,16 +148,12 @@ function main(): string[] {
         a.queriedText !== b.queriedText
       ) {
         throw new Error(
-          label +
-            " parity mismatch at index " +
-            i +
-            ": " +
-            JSON.stringify({ a, b })
+          label + " parity mismatch at index " + i + ": " + JSON.stringify({ a, b })
         );
       }
       lines.push(
         "| " +
-          mdEscape(label + (nodeRes.sessions.length > 1 ? " #" + (i + 1) : "")) +
+          mdEscape(label + (aRes.sessions.length > 1 ? " #" + (i + 1) : "")) +
           " | " +
           a.cueDigest +
           " | " +
@@ -157,27 +163,6 @@ function main(): string[] {
     }
   };
 
-  // 1. Single MP4 + SRT (--dry-run and --at)
-  const drySingleNode = checkBatch(node("single-dry-node", [SAMPLE_MP4]), "Node", 1);
-  const drySingleJxa = checkBatch(jxa("single-dry-jxa", [SAMPLE_MP4]), "JXA", 1);
-  assertParity("Single MP4 (--dry-run)", drySingleNode, drySingleJxa);
-
-  const singleNode = checkBatch(
-    node("single-node", [SAMPLE_MP4, "--at", "1.0"]),
-    "Node",
-    1
-  );
-  const singleJxa = checkBatch(
-    jxa("single-jxa", [SAMPLE_MP4, "--at", "1.0"]),
-    "JXA",
-    1
-  );
-  if (!singleNode.sessions[0].queriedText?.includes("QuickTime")) {
-    throw new Error("Expected matched subtitle text at 1.0s");
-  }
-  assertParity("Single MP4 (--at 1.0)", singleNode, singleJxa);
-
-  // 2. Direct .srt input & case-insensitive .MP4 / .SRT fixture
   const caseDir = path.join(OUTPUT, "case-fixture");
   rmSync(caseDir, { recursive: true, force: true });
   mkdirSync(path.join(caseDir, "nested", "deep"), { recursive: true });
@@ -185,125 +170,198 @@ function main(): string[] {
   const upperSrt = path.join(caseDir, "clip.SRT");
   copyFileSync(SAMPLE_MP4, upperMp4);
   copyFileSync(SAMPLE_SRT, upperSrt);
-
-  const srtNode = checkBatch(node("srt-node", [upperSrt]), "Node", 1);
-  const srtJxa = checkBatch(jxa("srt-jxa", [upperSrt]), "JXA", 1);
-  assertParity("Case-insensitive .SRT + .MP4", srtNode, srtJxa);
-
-  // 3. Recursive folder with matched, nested, lonely (skipped), and ignored non-media
   copyFileSync(SAMPLE_MP4, path.join(caseDir, "nested", "deep", "copy.MP4"));
   copyFileSync(SAMPLE_SRT, path.join(caseDir, "nested", "deep", "copy.srt"));
   const lonelyMp4 = path.join(caseDir, "nested", "lonely.mp4");
   copyFileSync(SAMPLE_MP4, lonelyMp4);
   writeFileSync(path.join(caseDir, "nested", "ignored.txt"), "not media", "utf8");
 
-  const folderNode = checkBatch(node("folder-node", [caseDir]), "Node", 2, 1);
-  const folderJxa = checkBatch(jxa("folder-jxa", [caseDir]), "JXA", 2, 1);
-  assertParity("Recursive folder", folderNode, folderJxa);
-
-  // 4. Automator bundle direct execution via osascript (single MP4 & folder)
-  const autoSingle = run(
-    "automator-single",
-    "osascript",
-    ["-l", "JavaScript", automatorBundle, upperMp4],
-    dryEnv
-  );
-  if (autoSingle.status !== 0) {
-    throw new Error("Automator single MP4 failed: " + safe(autoSingle.output, 900));
+  const nodeSampleDry = checkBatch(node("sample-dry-node", [SAMPLE_MP4]), "Node", 1);
+  const nodeSampleAt = checkBatch(node("sample-at-node", [SAMPLE_MP4, "--at", "1.0"]), "Node", 1);
+  if (!nodeSampleAt.sessions[0].queriedText?.includes("QuickTime")) {
+    throw new Error("Expected matched sample.srt text at 1.0s");
   }
-  lines.push(
-    "| Automator single MP4 | " +
-      drySingleJxa.sessions[0].cueDigest +
-      " | " +
-      drySingleJxa.sessions[0].timelineDigest +
-      " | PASS |"
-  );
-
-  const autoFolder = run(
-    "automator-folder",
-    "osascript",
-    ["-l", "JavaScript", automatorBundle, caseDir],
-    dryEnv
-  );
-  if (autoFolder.status !== 0) {
-    throw new Error("Automator folder failed: " + safe(autoFolder.output, 900));
+  const nodeTestAt = checkBatch(node("test-at-node", [TEST_MP4, "--at", "4.0"]), "Node", 1);
+  if (!nodeTestAt.sessions[0].queriedText?.includes("NSPanel")) {
+    throw new Error("Expected matched test.srt text at 4.0s");
   }
-  lines.push(
-    "| Automator recursive folder | " +
-      folderJxa.sessions[0].cueDigest +
-      " | " +
-      folderJxa.sessions[0].timelineDigest +
-      " | PASS |"
-  );
+  const nodeSrt = checkBatch(node("srt-node", [upperSrt]), "Node", 1);
+  const nodeFolder = checkBatch(node("folder-node", [caseDir]), "Node", 2, 1);
 
-  // 5. Automator JXA Path(...) object input simulation
-  const objectHarness = path.join(OUTPUT, "automator-path-harness.js");
-  writeFileSync(
-    objectHarness,
-    automatorSource +
-      "\nvar __automatorOriginalRun = run;\n" +
-      "run = function(argv) {\n" +
-      "  var returned = __automatorOriginalRun([Path(argv[0])], {});\n" +
-      "  if (!returned || returned.length !== 1) throw new Error('Automator did not return input');\n" +
-      "  return JxaQuickTimeSubtitle.run([ObjC.unwrap($.NSURL.fileURLWithPath(returned[0].toString()).path)]);\n" +
-      "};\n",
-    "utf8"
-  );
+  const isMac = process.platform === "darwin";
+  const isWin = process.platform === "win32";
+  if (!isMac && !isWin) {
+    throw new Error("Native parity runner requires macOS or Windows");
+  }
 
-  const objectSingle = checkBatch(
-    run(
-      "automator-path-object",
+  if (isMac) {
+    const jxa = (name: string, args: string[], cwd = ROOT) =>
+      run(name, cliBundle, args, dryEnv, cwd);
+
+    const jxaSampleDry = checkBatch(jxa("sample-dry-jxa", [SAMPLE_MP4]), "JXA", 1);
+    assertParity("JXA Single sample.mp4 (--dry-run)", nodeSampleDry, jxaSampleDry);
+
+    const jxaSampleAt = checkBatch(jxa("sample-at-jxa", [SAMPLE_MP4, "--at", "1.0"]), "JXA", 1);
+    assertParity("JXA Single sample.mp4 (--at 1.0)", nodeSampleAt, jxaSampleAt);
+
+    const jxaTestAt = checkBatch(
+      jxa("test-at-jxa", ["tests/test.mp4", "--at", "4.0"], ROOT),
+      "JXA",
+      1
+    );
+    assertParity("JXA Relative test.mp4 (--at 4.0)", nodeTestAt, jxaTestAt);
+
+    const jxaSrt = checkBatch(jxa("srt-jxa", [upperSrt]), "JXA", 1);
+    assertParity("JXA Case-insensitive .SRT + .MP4", nodeSrt, jxaSrt);
+
+    const jxaFolder = checkBatch(jxa("folder-jxa", [caseDir]), "JXA", 2, 1);
+    assertParity("JXA Recursive folder", nodeFolder, jxaFolder);
+
+    const autoSingle = run(
+      "automator-single",
       "osascript",
-      ["-l", "JavaScript", objectHarness, upperMp4],
+      ["-l", "JavaScript", automatorBundle, upperMp4],
       dryEnv
-    ),
-    "JXA",
-    1
-  );
-  assertParity("Automator Path object MP4", drySingleNode, objectSingle);
+    );
+    if (autoSingle.status !== 0) {
+      throw new Error("Automator single MP4 failed: " + safe(autoSingle.output, 900));
+    }
+    lines.push(
+      "| Automator single MP4 | " +
+        jxaSampleDry.sessions[0].cueDigest +
+        " | " +
+        jxaSampleDry.sessions[0].timelineDigest +
+        " | PASS |"
+    );
 
-  const objectFolder = checkBatch(
-    run(
-      "automator-path-folder",
+    const autoFolder = run(
+      "automator-folder",
       "osascript",
-      ["-l", "JavaScript", objectHarness, caseDir],
+      ["-l", "JavaScript", automatorBundle, caseDir],
       dryEnv
-    ),
-    "JXA",
-    2,
-    1
-  );
-  assertParity("Automator Path object folder", folderNode, objectFolder);
+    );
+    if (autoFolder.status !== 0) {
+      throw new Error("Automator folder failed: " + safe(autoFolder.output, 900));
+    }
+    lines.push(
+      "| Automator recursive folder | " +
+        jxaFolder.sessions[0].cueDigest +
+        " | " +
+        jxaFolder.sessions[0].timelineDigest +
+        " | PASS |"
+    );
 
-  // 6. Negative tests: missing Finder input & video missing companion .srt must fail
-  const invalidNoInput = run(
-    "automator-no-input",
-    "osascript",
-    ["-l", "JavaScript", automatorBundle],
-    dryEnv
-  );
-  if (invalidNoInput.status === 0) {
-    throw new Error("Automator accepted missing Finder selection");
+    const objectHarness = path.join(OUTPUT, "automator-path-harness.js");
+    writeFileSync(
+      objectHarness,
+      automatorSource +
+        "\nvar __automatorOriginalRun = run;\n" +
+        "run = function(argv) {\n" +
+        "  var returned = __automatorOriginalRun([Path(argv[0])], {});\n" +
+        "  if (!returned || returned.length !== 1) throw new Error('Automator did not return input');\n" +
+        "  return JxaQuickTimeSubtitle.run([ObjC.unwrap($.NSURL.fileURLWithPath(returned[0].toString()).path)]);\n" +
+        "};\n",
+      "utf8"
+    );
+
+    const objectSingle = checkBatch(
+      run("automator-path-object", "osascript", ["-l", "JavaScript", objectHarness, upperMp4], dryEnv),
+      "JXA",
+      1
+    );
+    assertParity("Automator Path object MP4", nodeSampleDry, objectSingle);
+
+    const objectFolder = checkBatch(
+      run("automator-path-folder", "osascript", ["-l", "JavaScript", objectHarness, caseDir], dryEnv),
+      "JXA",
+      2,
+      1
+    );
+    assertParity("Automator Path object folder", nodeFolder, objectFolder);
+
+    const invalidNoInput = run(
+      "automator-no-input",
+      "osascript",
+      ["-l", "JavaScript", automatorBundle],
+      dryEnv
+    );
+    if (invalidNoInput.status === 0) throw new Error("Automator accepted missing Finder selection");
+
+    if (jxa("missing-srt", [lonelyMp4]).status === 0) {
+      throw new Error("JXA CLI accepted .mp4 without companion .srt");
+    }
+    if (
+      run("automator-missing-srt", "osascript", ["-l", "JavaScript", automatorBundle, lonelyMp4], dryEnv)
+        .status === 0
+    ) {
+      throw new Error("Automator accepted .mp4 without companion .srt");
+    }
   }
 
-  const missingSrtCli = jxa("missing-srt", [lonelyMp4]);
-  if (missingSrtCli.status === 0) {
-    throw new Error("CLI accepted .mp4 without companion .srt");
-  }
-  const missingSrtAuto = run(
-    "automator-missing-srt",
-    "osascript",
-    ["-l", "JavaScript", automatorBundle, lonelyMp4],
-    dryEnv
-  );
-  if (missingSrtAuto.status === 0) {
-    throw new Error("Automator accepted .mp4 without companion .srt");
+  if (isWin) {
+    const sysRoot = process.env.SystemRoot || "C:\\Windows";
+    const cscript64 = path.join(sysRoot, "System32", "cscript.exe");
+    const cscript32 = path.join(sysRoot, "SysWOW64", "cscript.exe");
+    const wsh = (name: string, args: string[], exe = cscript64, cwd = ROOT) =>
+      run(name, exe, ["//nologo", "//E:JScript", wshBundle, ...args], dryEnv, cwd);
+
+    const wshSampleDry = checkBatch(wsh("sample-dry-wsh", [SAMPLE_MP4]), "WSH", 1);
+    assertParity("WSH 64-bit Single sample.mp4 (--dry-run)", nodeSampleDry, wshSampleDry);
+
+    const wshSampleAt = checkBatch(wsh("sample-at-wsh", [SAMPLE_MP4, "--at", "1.0"]), "WSH", 1);
+    assertParity("WSH 64-bit Single sample.mp4 (--at 1.0)", nodeSampleAt, wshSampleAt);
+
+    const wshTestAt = checkBatch(
+      wsh("test-at-wsh", ["tests\\test.mp4", "--at", "4.0"], cscript64, ROOT),
+      "WSH",
+      1
+    );
+    assertParity("WSH 64-bit Relative test.mp4 (--at 4.0)", nodeTestAt, wshTestAt);
+
+    // Also test standalone execution from an external working directory
+    const outsideDir = path.join(OUTPUT, "outside-cwd");
+    mkdirSync(outsideDir, { recursive: true });
+    const isolatedScript = path.join(outsideDir, "quicktime-subtitle.cscript.js");
+    copyFileSync(wshBundle, isolatedScript);
+    const outsideRun = checkBatch(
+      run(
+        "outside-wsh",
+        cscript64,
+        ["//nologo", "//E:JScript", isolatedScript, TEST_SRT, "--at", "4.0"],
+        dryEnv,
+        outsideDir
+      ),
+      "WSH",
+      1
+    );
+    assertParity("WSH Outside CWD standalone test.srt (--at 4.0)", nodeTestAt, outsideRun);
+
+    const wshSrt = checkBatch(wsh("srt-wsh", [upperSrt]), "WSH", 1);
+    assertParity("WSH 64-bit Case-insensitive .SRT + .MP4", nodeSrt, wshSrt);
+
+    const wshFolder = checkBatch(wsh("folder-wsh", [caseDir]), "WSH", 2, 1);
+    assertParity("WSH 64-bit Recursive folder", nodeFolder, wshFolder);
+
+    if (existsSync(cscript32)) {
+      const wsh32 = checkBatch(
+        wsh("test-at-wsh32", [TEST_MP4, "--at", "4.0"], cscript32),
+        "WSH",
+        1
+      );
+      assertParity("WSH 32-bit SysWOW64 test.mp4 (--at 4.0)", nodeTestAt, wsh32);
+    }
+
+    if (wsh("missing-input-wsh", []).status === 0) {
+      throw new Error("WSH CLI accepted missing input");
+    }
+    if (wsh("missing-srt-wsh", [lonelyMp4]).status === 0) {
+      throw new Error("WSH CLI accepted .mp4 without companion .srt");
+    }
   }
 
   lines.push(
     "",
-    "- PASS：Node 与 JXA 对单文件（`.mp4`/`.srt`）及递归目录的 `cueDigest`、`timelineDigest` SHA256 完全一致。",
-    "- PASS：Automator 版本顶层定义在 `run(input, parameters)` 之前，兼容 Finder `Path(...)` 对象与递归目录。",
+    "- PASS：Node 与当前系统原生宿主（macOS JXA / Automator 或 Windows WSH `cscript.exe`）对 `tests/sample.mp4`、`tests/test.mp4` 与递归目录输出的 `cueDigest`、`timelineDigest` 和匹配字幕文本完全一致。",
     "- PASS：缺失输入与缺少同名 `.srt` 的 `.mp4` 均明确拒绝执行。",
     "- 日志：tests/output/directory-*.log"
   );

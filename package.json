@@ -2,7 +2,7 @@
   "name": "quicktime-subtitle",
   "version": "1.0.0",
   "private": true,
-  "description": "macOS QuickTime Player external floating subtitle bar using TypeScript, JXA, Foundation and AppKit",
+  "description": "macOS QuickTime Player & Windows Media Player (WMPlayer.OCX) subtitle tool using TypeScript, JXA, and WSH ActiveX",
   "scripts": {
     "build": "node build.js",
     "play:node": "tsx src/hosts/node.ts",
@@ -14,7 +14,13 @@
     "doctor": "node tests/doctor.cjs"
   },
   "devDependencies": {
+    "@babel/core": "7.29.7",
+    "@babel/plugin-transform-member-expression-literals": "7.22.5",
+    "@babel/plugin-transform-property-literals": "7.29.7",
+    "@babel/plugin-transform-reserved-words": "7.29.7",
+    "@babel/preset-env": "7.29.7",
     "@types/node": "26.6.5",
+    "acorn": "8.15.0",
     "esbuild": "0.28.2",
     "tsx": "4.23.15",
     "typescript": "5.9.3"
